@@ -99,6 +99,8 @@ export interface VisualTemplateUpdate {
 }
 
 export interface TemplateApplicationUpdate extends Pick<Rule, "senders" | "recipients" | "appliesTo" | "priority" | "enabled"> {
+  /** People and groups left out even when the senders match. Omitted: unchanged. */
+  exceptions?: Rule["exceptions"];
   ruleId?: string;
   version: number;
 }
@@ -131,5 +133,7 @@ export interface DataLayer {
   updateVisualTemplate(tenantId: string, templateId: string, input: VisualTemplateUpdate): Promise<boolean>;
   updateTemplateApplication(tenantId: string, templateId: string, input: TemplateApplicationUpdate): Promise<boolean>;
   setVisualTemplateStatus(tenantId: string, templateId: string, version: number, status: Template["status"], previous: Template["status"]): Promise<boolean>;
+  /** Sets signature priorities to the given order (10, 20, 30...). Ids that are not the tenant's signatures are ignored. */
+  setSignatureOrder(tenantId: string, templateIds: string[]): Promise<void>;
   deleteArchivedTemplate(tenantId: string, templateId: string, version: number): Promise<boolean>;
 }

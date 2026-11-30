@@ -5,9 +5,11 @@ import type { Rule } from "@sing365/rules";
 import { Badge, Button, Card, EmptyState, PageHeader } from "@/components/ui";
 import { requirePanel } from "@/lib/context";
 import { data } from "@/lib/data";
-import type { DirectoryGroup, Template } from "@/lib/data/types";
+import type { DirectoryGroup, DirectoryUser, Template } from "@/lib/data/types";
+import { TargetPicker } from "@/components/target-picker";
+import { editableRule, facet, toTargeting } from "@/lib/targeting";
 import { fieldValues } from "@/lib/signature";
-import { hasSignatureContent, parseVisualLayout, simpleVisualRule, visualSampleSources } from "@/lib/visual-signature";
+import { hasSignatureContent, parseVisualLayout, visualSampleSources } from "@/lib/visual-signature";
 import { changeVisualTemplateStatusAction, configureTemplateApplicationAction } from "../actions";
 
 export const metadata = { title: "Kimlere uygulanır" };
@@ -33,7 +35,8 @@ const notices = {
   rule: { text: "Kullanıma almadan önce kimlere uygulanacağını kaydedin.", error: true },
   conflict: { text: "İmza başka bir oturumda değişti. Sayfadaki güncel hâli kontrol edip tekrar deneyin.", error: true },
   invalid: { text: "İmza bulunamadı veya ayarlar geçersiz. Tekrar deneyin.", error: true },
-  group: { text: "Seçilen grup dizinde bulunamadı. Başka bir grup seçin.", error: true },
+  group: { text: "Seçilen grup veya kişilerden biri dizinde bulunamadı. Listeyi kontrol edip tekrar kaydedin.", error: true },
+  empty_audience: { text: "En az bir grup, departman, ofis veya kişi seçin ya da \"Tüm çalışanlar\"ı işaretleyin.", error: true },
   advanced: { text: "Bu imza gelişmiş kurallar kullanıyor. Mevcut kurallar aşağıda gösteriliyor.", error: true },
 };
 
@@ -54,24 +57,25 @@ function TemplateFields({ template }: { template: Template }) {
   );
 }
 
-function ScopeForm({ template, groups, rule }: { template: Template; groups: DirectoryGroup[]; rule?: Rule }) {
-  const groupId = rule?.senders.groups?.[0] ?? "";
-  const missingGroup = groupId !== "" && !groups.some((group) => group.id === groupId);
+function ScopeForm({ template, groups, users, rule }: { template: Template; groups: DirectoryGroup[]; users: DirectoryUser[]; rule?: Rule }) {
+  const targeting = (rule && toTargeting(rule)) ?? { all: true, groups: [], departments: [], offices: [], users: [], exceptUsers: [], exceptGroups: [] };
   const priority = rule?.priority ?? 50;
+  const memberCount = new Map<string, number>();
+  for (const u of users) for (const g of u.groupIds) memberCount.set(g, (memberCount.get(g) ?? 0) + 1);
+  const people = (s: string) => `${s} kişi`;
 
   return (
     <form action={configureTemplateApplicationAction} key={`${template.id}:${template.version}`}>
       <TemplateFields template={template} />
       <div className="grid gap-4">
-        <label className="flex min-w-0 flex-col gap-1.5 font-medium">
-          Kimlerin postalarına eklensin?
-          <select name="senderGroup" className={selectClass} defaultValue={groupId}>
-            <option value="">Tüm çalışanlar</option>
-            {missingGroup && <option value={groupId}>Dizinde bulunamayan mevcut grup</option>}
-            {groups.map((group) => <option key={group.id} value={group.id}>{group.displayName} grubu</option>)}
-          </select>
-        </label>
-        <div className="grid gap-4 sm:grid-cols-2">
+        <TargetPicker
+          initial={targeting}
+          groups={groups.map((g) => ({ value: g.id, label: g.displayName, hint: people(String(memberCount.get(g.id) ?? 0)) }))}
+          departments={facet(users, (u) => u.overrides.department ?? u.department).map((f) => ({ value: f.value, label: f.value, hint: people(String(f.count)) }))}
+          offices={facet(users, (u) => u.overrides.office_location ?? u.officeLocation).map((f) => ({ value: f.value, label: f.value, hint: people(String(f.count)) }))}
+          people={users.map((u) => ({ value: u.id, label: u.displayName, hint: u.email }))}
+        />
+      <div className="grid gap-4 sm:grid-cols-2">
           <label className="flex min-w-0 flex-col gap-1.5 font-medium">
             Hangi alıcılara giden postalarda?
             <select name="recipientScope" className={selectClass} defaultValue={rule?.recipients.scope ?? "any"}>
@@ -165,7 +169,9 @@ export default async function ApplySignaturePage({
   searchParams: Promise<{ template?: string | string[]; notice?: string | string[] }>;
 }) {
   const [{ tenantId, session }, query] = await Promise.all([requirePanel(), searchParams]);
-  const [templates, rules, groups] = await Promise.all([data.listTemplates(tenantId), data.listRules(tenantId), data.listGroups(tenantId)]);
+  const [templates, rules, groups, users] = await Promise.all([
+    data.listTemplates(tenantId), data.listRules(tenantId), data.listGroups(tenantId), data.listUsers(tenantId, { limit: 5000 }),
+  ]);
   const me = session ? await data.findUserByEmail(tenantId, session.email) : null;
   const signatures = templates.filter((template) => template.kind === "signature" && template.status !== "archived");
   const requested = typeof query.template === "string" ? signatures.find((template) => template.id === query.template) : undefined;
@@ -174,7 +180,7 @@ export default async function ApplySignaturePage({
     ? notices[query.notice as keyof typeof notices]
     : query.template && !requested ? notices.invalid : undefined;
   const matchingRules = template ? rules.filter((rule) => rule.templateId === template.id) : [];
-  const simpleRule = simpleVisualRule(matchingRules);
+  const simpleRule = editableRule(matchingRules);
   const enabledRules = matchingRules.some((rule) => rule.enabled);
   let previewHtml = "";
   if (template) {
@@ -208,7 +214,7 @@ export default async function ApplySignaturePage({
           <div className="min-w-0 space-y-4">
             <Card title="1. Kimlere uygulanır">
               {simpleRule || matchingRules.length === 0
-                ? <ScopeForm template={template} groups={groups} rule={simpleRule} />
+                ? <ScopeForm template={template} groups={groups} users={users} rule={simpleRule} />
                 : <RuleSummary rules={matchingRules} groups={groups} />}
             </Card>
             <Card title="2. Kullanıma alın" actions={<TemplateStatus status={template.status} />}>

@@ -1,0 +1,64 @@
+import { describe, expect, it } from "vitest";
+import type { Rule } from "@sing365/rules";
+import type { DirectoryUser } from "../lib/data/types";
+import {
+  assignmentCounts, describeTargeting, editableRule, facet, inAudience, namesFrom, senderOf, toExceptions, toSenders, toTargeting, type Targeting,
+} from "../lib/targeting";
+
+function person(id: string, extra: Partial<DirectoryUser> = {}): DirectoryUser {
+  return {
+    id, email: `${id}@ornekfirma.com`, aliases: [], displayName: id, groupIds: [], customAttrs: {}, overrides: {},
+    accountEnabled: true, lastSyncedAt: null, ...extra,
+  };
+}
+
+const none: Targeting = { all: false, groups: [], departments: [], offices: [], users: [], exceptUsers: [], exceptGroups: [] };
+
+function rule(id: string, priority: number, t: Targeting, extra: Partial<Rule> = {}): Rule {
+  return { id, templateId: `t-${id}`, priority, enabled: true, appliesTo: "both", recipients: { scope: "any" }, senders: toSenders(t), exceptions: toExceptions(t), ...extra };
+}
+
+describe("targeting", () => {
+  it("round-trips groups, departments, offices, people and exceptions through a rule", () => {
+    const t: Targeting = { ...none, groups: ["g1"], departments: ["Satış"], offices: ["İstanbul"], users: ["u9"], exceptUsers: ["u2"], exceptGroups: ["g7"] };
+    const r = rule("a", 10, t);
+    expect(r.senders.attr).toEqual([{ key: "office_location", op: "equals", value: "İstanbul" }]);
+    expect(toTargeting(r)).toEqual(t);
+    expect(editableRule([r])).toBe(r);
+  });
+
+  it("matches any chosen target and honours exceptions", () => {
+    const r = rule("a", 10, { ...none, departments: ["satış"], offices: ["Ankara"], exceptUsers: ["ali"] });
+    expect(inAudience(r, senderOf(person("ayse", { department: "Satış" })))).toBe(true);
+    expect(inAudience(r, senderOf(person("can", { officeLocation: "ankara" })))).toBe(true);
+    expect(inAudience(r, senderOf(person("ali", { department: "Satış" })))).toBe(false);
+    expect(inAudience(r, senderOf(person("ece", { department: "Muhasebe" })))).toBe(false);
+  });
+
+  it("leaves rules it cannot show to the advanced view", () => {
+    expect(editableRule([rule("a", 10, none, { activeFrom: "2026-01-01" })])).toBeUndefined();
+    expect(editableRule([rule("a", 10, none, { senders: { attr: [{ key: "job_title", op: "contains", value: "Müdür" }] } })])).toBeUndefined();
+    expect(editableRule([rule("a", 10, none, { senders: { all: true, groups: ["g1"] } })])).toBeUndefined();
+    expect(editableRule([rule("a", 10, none), rule("b", 20, none)])).toBeUndefined();
+  });
+
+  it("describes targeting in plain Turkish", () => {
+    const names = namesFrom([{ id: "g1", displayName: "Satış" }], [{ id: "u1", displayName: "Ayşe Yılmaz" }]);
+    expect(describeTargeting({ ...none, all: true }, names)).toBe("Tüm çalışanlar");
+    expect(describeTargeting({ ...none, groups: ["g1"], offices: ["İstanbul"], exceptUsers: ["u1"] }, names)).toBe("Satış grubu, İstanbul ofisi · Ayşe Yılmaz hariç");
+  });
+
+  it("counts who is targeted and who actually gets each signature, earlier signatures first", () => {
+    const users = [person("a", { department: "Satış" }), person("b", { department: "Satış" }), person("c")];
+    const sales = rule("sales", 10, { ...none, departments: ["Satış"] });
+    const everyone = rule("all", 20, { ...none, all: true });
+    const counts = assignmentCounts([everyone, sales], users, ["ornekfirma.com"]);
+    expect(counts.get("t-sales")).toEqual({ targeted: 2, receives: 2 });
+    expect(counts.get("t-all")).toEqual({ targeted: 3, receives: 1 });
+  });
+
+  it("lists departments and offices with head counts", () => {
+    const users = [person("a", { officeLocation: "İstanbul" }), person("b", { officeLocation: "İSTANBUL" }), person("c", { officeLocation: "Ankara" }), person("d")];
+    expect(facet(users, (u) => u.officeLocation)).toEqual([{ value: "İstanbul", count: 2 }, { value: "Ankara", count: 1 }]);
+  });
+});

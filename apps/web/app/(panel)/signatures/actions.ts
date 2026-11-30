@@ -8,7 +8,8 @@ import { data } from "@/lib/data";
 import { htmlLayout, htmlProblems } from "@/lib/html-template";
 import { fieldValues } from "@/lib/signature";
 import { addStarterTemplates } from "@/lib/starter";
-import { hasSignatureContent, parseVisualLayout, simpleVisualRule } from "@/lib/visual-signature";
+import { editableRule, hasTargets, toExceptions, toSenders, toTargeting, type Targeting } from "@/lib/targeting";
+import { hasSignatureContent, parseVisualLayout } from "@/lib/visual-signature";
 
 /** Creates the starter signatures and opens the full one, previewed for the signed-in admin. */
 export async function addStarterTemplatesAction() {
@@ -36,6 +37,7 @@ export interface VisualFormState {
 function refreshSignatures(id: string) {
   revalidatePath("/signatures");
   revalidatePath("/signatures/apply");
+  revalidatePath("/assignments");
   revalidatePath(`/signatures/${id}`);
   revalidatePath(`/signatures/${id}/edit`);
   revalidatePath("/");
@@ -142,6 +144,12 @@ export async function saveVisualTemplateAction(_prev: VisualFormState, form: For
   redirect(applicationUrl(savedId, "draft"));
 }
 
+const MAX_TARGETS = 500;
+
+function submittedList(form: FormData, name: string): string[] {
+  return [...new Set(form.getAll(name).filter((v): v is string => typeof v === "string").map((v) => v.trim()).filter(Boolean))].slice(0, MAX_TARGETS);
+}
+
 export async function configureTemplateApplicationAction(form: FormData) {
   const { tenantId } = await requirePanel();
   const id = String(form.get("id") ?? "");
@@ -150,28 +158,67 @@ export async function configureTemplateApplicationAction(form: FormData) {
 
   const version = submittedVersion(form);
   const templateRules = rules.filter((entry) => entry.templateId === id);
-  const rule = simpleVisualRule(templateRules);
+  const rule = editableRule(templateRules);
   if (templateRules.length && !rule) redirect(applicationUrl(id, "advanced"));
 
   const appliesTo = APPLIES.find((option) => option === form.get("appliesTo"));
   const scope = RECIPIENTS.find((option) => option === form.get("recipientScope"));
   const priority = Number(form.get("priority"));
-  const senderGroup = String(form.get("senderGroup") ?? "");
   const enabled = form.get("enabled") === "on";
   const validPriority = priority === rule?.priority || (Number.isInteger(priority) && priority >= 1 && priority <= 999);
   if (version === null || !appliesTo || !scope || !validPriority) redirect(applicationUrl(id, "invalid"));
-  if (senderGroup && senderGroup !== rule?.senders.groups?.[0] && !(await data.listGroups(tenantId)).some((group) => group.id === senderGroup)) {
-    redirect(applicationUrl(id, "group"));
-  }
+
+  const targeting: Targeting = {
+    all: form.get("audience") !== "some",
+    groups: submittedList(form, "groups"),
+    departments: submittedList(form, "departments"),
+    offices: submittedList(form, "offices"),
+    users: submittedList(form, "users"),
+    exceptUsers: submittedList(form, "exceptUsers"),
+    exceptGroups: submittedList(form, "exceptGroups"),
+  };
+  if (targeting.all) Object.assign(targeting, { groups: [], departments: [], offices: [], users: [] });
+  if (!hasTargets(targeting)) redirect(applicationUrl(id, "empty_audience"));
+
+  // Ids must be the tenant's own; keep ones already saved even if they have left the directory since.
+  const [groups, people] = await Promise.all([data.listGroups(tenantId), data.listPeople(tenantId)]);
+  const known = new Set([...groups.map((g) => g.id), ...people.map((p) => p.id)]);
+  const saved = rule ? toTargeting(rule) : undefined;
+  const savedIds = new Set(saved ? [...saved.groups, ...saved.users, ...saved.exceptGroups, ...saved.exceptUsers] : []);
+  const unknown = [...targeting.groups, ...targeting.users, ...targeting.exceptGroups, ...targeting.exceptUsers].some((x) => !known.has(x) && !savedIds.has(x));
+  if (unknown) redirect(applicationUrl(id, "group"));
 
   const updated = await data.updateTemplateApplication(tenantId, id, {
     ruleId: rule?.id, version, priority, appliesTo, enabled,
-    senders: senderGroup ? { groups: [senderGroup] } : { all: true },
+    senders: toSenders(targeting),
+    exceptions: toExceptions(targeting),
     recipients: { scope },
   });
   if (!updated) redirect(applicationUrl(id, "conflict"));
   refreshSignatures(id);
   redirect(applicationUrl(id, "saved"));
+}
+
+/** Moves a signature one place up or down in the order (earlier signatures win when a person matches several). */
+export async function moveSignatureAction(form: FormData) {
+  const { tenantId } = await requirePanel();
+  const id = String(form.get("id") ?? "");
+  const direction = form.get("direction");
+  const [templates, rules] = await Promise.all([data.listTemplates(tenantId), data.listRules(tenantId)]);
+  const priorityOf = new Map(rules.map((r) => [r.templateId, r.priority]));
+  const ordered = templates
+    .filter((t) => t.kind === "signature" && t.status !== "archived")
+    .sort((a, b) => (priorityOf.get(a.id) ?? 999) - (priorityOf.get(b.id) ?? 999) || a.name.localeCompare(b.name, "tr"))
+    .map((t) => t.id);
+  const at = ordered.indexOf(id);
+  const to = direction === "up" ? at - 1 : direction === "down" ? at + 1 : -1;
+  if (at >= 0 && to >= 0 && to < ordered.length) {
+    [ordered[at], ordered[to]] = [ordered[to]!, ordered[at]!];
+    await data.setSignatureOrder(tenantId, ordered);
+  }
+  revalidatePath("/assignments");
+  refreshSignatures(id);
+  redirect("/assignments");
 }
 
 export async function changeVisualTemplateStatusAction(form: FormData) {
@@ -227,7 +274,7 @@ export async function duplicateVisualTemplateAction(form: FormData) {
   const template = await data.getTemplate(tenantId, id);
   const parsed = parseVisualLayout(template?.layout);
   if (template?.kind !== "signature" || !parsed.layout) redirect("/signatures");
-  const rule = simpleVisualRule((await data.listRules(tenantId)).filter((entry) => entry.templateId === id));
+  const rule = editableRule((await data.listRules(tenantId)).filter((entry) => entry.templateId === id));
   const copyName = await uniqueCopyName(tenantId, template.name);
   const newId = await data.createTemplateWithRule(tenantId, {
     name: copyName,
@@ -235,7 +282,7 @@ export async function duplicateVisualTemplateAction(form: FormData) {
     status: "draft",
     layout: parsed.layout,
     priority: rule?.priority ?? 50,
-    rule: { senders: rule?.senders ?? { all: true }, recipients: rule?.recipients ?? { scope: "any" }, appliesTo: rule?.appliesTo ?? "both" },
+    rule: { senders: rule?.senders ?? { all: true }, exceptions: rule?.exceptions ?? {}, recipients: rule?.recipients ?? { scope: "any" }, appliesTo: rule?.appliesTo ?? "both" },
   });
   refreshSignatures(newId);
   redirect(`/signatures/${newId}/edit`);

@@ -1,5 +1,4 @@
 import { isSignatureImageUrl, validateLayout, type Align, type Element, type FieldValues, type Layout, type TextStyle, type VAlign } from "@sing365/render";
-import type { Rule } from "@sing365/rules";
 import { publicAssetOrigin } from "./public-origin";
 import { buildQuickLayout, parseQuickConfig } from "./quick-signature";
 
@@ -316,17 +315,3 @@ export function parseVisualLayout(input: unknown): VisualLayoutResult {
   }
 }
 
-/** Only rules the visual editor can round-trip without discarding targeting data. */
-export function simpleVisualRule(rules: Rule[]): Rule | undefined {
-  const [rule] = rules;
-  if (rules.length !== 1 || !rule) return undefined;
-  if (rule.activeFrom != null || rule.activeUntil != null || Object.keys(rule.exceptions ?? {}).length > 0) return undefined;
-  if (rule.recipients.domains?.length || Object.keys(rule.recipients).some((key) => key !== "scope" && key !== "domains")) return undefined;
-
-  const { senders } = rule;
-  if (Object.keys(senders).some((key) => key !== "all" && key !== "groups")) return undefined;
-  const groups = senders.groups ?? [];
-  if (senders.all === true && groups.length === 0) return rule;
-  if (senders.all !== true && groups.length === 1 && groups[0]) return rule;
-  return undefined;
-}

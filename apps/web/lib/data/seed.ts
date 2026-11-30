@@ -233,14 +233,15 @@ export const seedData: DataLayer = {
     const template = byTenant(tenantId, templates).find((entry) => entry.id === templateId);
     if (!template || template.kind !== "signature" || template.version !== input.version || template.status === "archived") return false;
     const { ruleId, priority, senders, recipients, appliesTo, enabled } = input;
+    const exceptions = input.exceptions;
     const templateRules = byTenant(tenantId, rules).filter((entry) => entry.templateId === templateId);
     if (ruleId) {
       const rule = templateRules.find((entry) => entry.id === ruleId);
       if (!rule) return false;
-      Object.assign(rule, { priority, senders, recipients, appliesTo, enabled });
+      Object.assign(rule, { priority, senders, recipients, appliesTo, enabled }, exceptions ? { exceptions } : {});
     } else {
       if (templateRules.length) return false;
-      rules.push({ id: `r-${templateId}`, templateId, priority, senders, recipients, appliesTo, enabled });
+      rules.push({ id: `r-${templateId}`, templateId, priority, senders, recipients, exceptions: exceptions ?? {}, appliesTo, enabled });
     }
     Object.assign(template, { version: template.version + 1, updatedAt: new Date().toISOString() });
     return true;
@@ -250,6 +251,14 @@ export const seedData: DataLayer = {
     if (!template || template.kind !== "signature" || template.version !== version || template.status !== previous) return false;
     Object.assign(template, { status, version: template.version + 1, updatedAt: new Date().toISOString() });
     return true;
+  },
+  async setSignatureOrder(tenantId, templateIds) {
+    templateIds.forEach((id, index) => {
+      const template = byTenant(tenantId, templates).find((entry) => entry.id === id && entry.kind === "signature");
+      if (!template) return;
+      for (const rule of byTenant(tenantId, rules)) if (rule.templateId === id) rule.priority = (index + 1) * 10;
+      Object.assign(template, { version: template.version + 1 });
+    });
   },
   async deleteArchivedTemplate(tenantId, templateId, version) {
     const template = byTenant(tenantId, templates).find((entry) => entry.id === templateId);

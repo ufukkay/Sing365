@@ -248,15 +248,16 @@ export function postgresData(db: Db): DataLayer {
           const [rule] = await tx<{ id: string }[]>`
             update rules
             set senders = ${tx.json(senders as never)}, recipients = ${tx.json(recipients as never)},
-                applies_to = ${appliesTo}, enabled = ${enabled}
+                exceptions = coalesce(${input.exceptions ? tx.json(input.exceptions as never) : null}::jsonb, exceptions),
+                applies_to = ${appliesTo}, enabled = ${enabled}, updated_at = now()
             where id = ${ruleId} and template_id = ${templateId} and tenant_id = ${tenantId}
             returning id`;
           if (!rule) throw new Error("signature rule no longer exists");
         } else {
           const [rule] = await tx<{ id: string }[]>`
-            insert into rules (tenant_id, template_id, senders, recipients, applies_to, enabled)
+            insert into rules (tenant_id, template_id, senders, recipients, exceptions, applies_to, enabled)
             select ${tenantId}::uuid, ${templateId}::uuid, ${tx.json(senders as never)},
-                   ${tx.json(recipients as never)}, ${appliesTo}::text, ${enabled}::boolean
+                   ${tx.json(recipients as never)}, ${tx.json((input.exceptions ?? {}) as never)}, ${appliesTo}::text, ${enabled}::boolean
             where not exists (select 1 from rules where tenant_id = ${tenantId} and template_id = ${templateId})
             returning id`;
           if (!rule) throw new Error("signature rule already exists");
@@ -271,6 +272,13 @@ export function postgresData(db: Db): DataLayer {
           and version = ${version} and status = ${previous}
         returning id`);
       return rows.length > 0;
+    },
+    async setSignatureOrder(tenantId, templateIds) {
+      if (!templateIds.length) return;
+      await db.forTenant(tenantId, (tx) => tx`
+        update templates t set sort_order = o.pos * 10, version = t.version + 1
+        from unnest(${templateIds}::uuid[]) with ordinality as o(id, pos)
+        where t.id = o.id and t.tenant_id = ${tenantId} and t.kind = 'signature' and t.sort_order <> o.pos * 10`);
     },
     async deleteArchivedTemplate(tenantId, templateId, version) {
       const rows = await db.forTenant(tenantId, (tx) => tx`
