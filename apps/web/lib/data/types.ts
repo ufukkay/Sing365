@@ -112,6 +112,8 @@ export interface TemplateApplicationUpdate extends Pick<Rule, "senders" | "recip
   exceptions?: Rule["exceptions"];
   ruleId?: string;
   version: number;
+  /** New design (e.g. with the short reply version switched); omitted: unchanged. */
+  layout?: Layout;
 }
 
 /** A campaign banner: a "banner" template with exactly one rule (audience, dates, which mail). */

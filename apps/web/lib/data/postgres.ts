@@ -244,7 +244,8 @@ export function postgresData(db: Db): DataLayer {
       return db.forTenant(tenantId, async (tx) => {
         const [updated] = await tx<{ id: string }[]>`
           update templates
-          set sort_order = ${priority}, version = version + 1
+          set sort_order = ${priority}, version = version + 1,
+              layout = coalesce(${input.layout ? tx.json(input.layout as never) : null}::jsonb, layout)
           where id = ${templateId} and tenant_id = ${tenantId} and kind = 'signature'
             and version = ${input.version} and status in ('draft', 'published')
           returning id`;

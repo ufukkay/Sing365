@@ -9,6 +9,7 @@ import { htmlLayout, htmlProblems } from "@/lib/html-template";
 import { fieldValues } from "@/lib/signature";
 import { addStarterTemplates } from "@/lib/starter";
 import { submittedTargeting } from "@/lib/targeting-form";
+import { hasShortReply, withShortReply } from "@/lib/reply-style";
 import { editableRule, toExceptions, toSenders, toTargeting } from "@/lib/targeting";
 import { hasSignatureContent, parseVisualLayout } from "@/lib/visual-signature";
 
@@ -156,7 +157,10 @@ export async function configureTemplateApplicationAction(form: FormData) {
   const rule = editableRule(templateRules);
   if (templateRules.length && !rule) redirect(applicationUrl(id, "advanced"));
 
-  const appliesTo = APPLIES.find((option) => option === form.get("appliesTo"));
+  // "both-short": new mail gets the full signature, replies and forwards the short version.
+  const mode = form.get("appliesTo");
+  const appliesTo = mode === "both-short" ? "both" : APPLIES.find((option) => option === mode);
+  const short = mode === "both-short";
   const scope = RECIPIENTS.find((option) => option === form.get("recipientScope"));
   const priority = Number(form.get("priority"));
   const enabled = form.get("enabled") === "on";
@@ -169,6 +173,7 @@ export async function configureTemplateApplicationAction(form: FormData) {
 
   const updated = await data.updateTemplateApplication(tenantId, id, {
     ruleId: rule?.id, version, priority, appliesTo, enabled,
+    ...(appliesTo !== "new" && hasShortReply(template.layout) !== short ? { layout: withShortReply(template.layout, short) } : {}),
     senders: toSenders(targeting),
     exceptions: toExceptions(targeting),
     recipients: { scope },

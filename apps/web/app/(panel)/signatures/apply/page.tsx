@@ -9,6 +9,7 @@ import type { DirectoryGroup, DirectoryUser, Template } from "@/lib/data/types";
 import { TargetPicker } from "@/components/target-picker";
 import { editableRule, emptyTargeting, toTargeting } from "@/lib/targeting";
 import { targetPickerProps } from "@/lib/target-picker-props";
+import { hasShortReply } from "@/lib/reply-style";
 import { fieldValues } from "@/lib/signature";
 import { hasSignatureContent, parseVisualLayout, visualSampleSources } from "@/lib/visual-signature";
 import { changeVisualTemplateStatusAction, configureTemplateApplicationAction } from "../actions";
@@ -77,8 +78,11 @@ function ScopeForm({ template, groups, users, rule }: { template: Template; grou
           </label>
           <label className="flex min-w-0 flex-col gap-1.5 font-medium">
             Hangi postalarda?
-            <select name="appliesTo" className={selectClass} defaultValue={rule?.appliesTo ?? "both"}>
-              {Object.entries(modeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            <select name="appliesTo" className={selectClass} defaultValue={(rule?.appliesTo ?? "both") === "both" && hasShortReply(template.layout) ? "both-short" : rule?.appliesTo ?? "both"}>
+              <option value="both">Yeni postalar ve yanıtlar (aynı imza)</option>
+              <option value="both-short">Yeni postalarda tam, yanıtlarda kısa imza</option>
+              <option value="new">Sadece yeni postalar (yanıtlarda imza yok)</option>
+              <option value="reply">Sadece yanıt ve iletmeler</option>
             </select>
           </label>
         </div>

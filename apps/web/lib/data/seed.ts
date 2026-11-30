@@ -247,7 +247,7 @@ export const seedData: DataLayer = {
       if (templateRules.length) return false;
       rules.push({ id: `r-${templateId}`, templateId, priority, senders, recipients, exceptions: exceptions ?? {}, appliesTo, enabled });
     }
-    Object.assign(template, { version: template.version + 1, updatedAt: new Date().toISOString() });
+    Object.assign(template, { version: template.version + 1, updatedAt: new Date().toISOString() }, input.layout ? { layout: input.layout } : {});
     return true;
   },
   async setVisualTemplateStatus(tenantId, templateId, version, status, previous) {
