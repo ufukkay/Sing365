@@ -9,7 +9,10 @@ export function LegalPage({ title, updated, children }: { title: string; updated
           <a href="/signin" className="text-base text-text">
             <BrandName className="[&_svg]:size-6" />
           </a>
-          <a href="/signin" className="text-sm font-semibold text-accent hover:underline">Giriş yap</a>
+          <span className="flex items-center gap-4 text-sm font-semibold">
+            <a href="/signin" className="text-text-muted hover:text-text">Giriş yap</a>
+            <a href="/signup" className="rounded-md bg-accent px-3 py-1.5 text-on-accent hover:bg-accent-hover">Kayıt ol</a>
+          </span>
         </div>
       </header>
       <main className="mx-auto max-w-3xl px-6 py-10">
