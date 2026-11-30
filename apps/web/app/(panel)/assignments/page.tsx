@@ -1,13 +1,14 @@
 import Link from "next/link";
 import { ArrowDown, ArrowUp, PenLine, Search, UserRound } from "lucide-react";
-import { conditionsMatch, type Rule, type Sender } from "@sing365/rules";
+import { layoutForMessage, render } from "@sing365/render";
+import { conditionsMatch, domainOf, resolve, type Rule, type Sender } from "@sing365/rules";
 import { Badge, Button, Card, EmptyState, PageHeader } from "@/components/ui";
 import { requirePanel } from "@/lib/context";
 import { data } from "@/lib/data";
 import type { DirectoryUser, Template } from "@/lib/data/types";
 import { assignmentCounts, describeConditions, describeTargeting, namesFrom, senderOf, toTargeting, OFFICE_KEY, type Names } from "@/lib/targeting";
 import { moveSignatureAction, saveDefaultSignatureAction } from "../signatures/actions";
-import { resolveWithDefault } from "@/lib/signature";
+import { fieldValues, resolveWithDefault } from "@/lib/signature";
 
 export const metadata = { title: "Atamalar" };
 
@@ -42,23 +43,42 @@ function reason(rule: Rule, sender: Sender, names: Names): string {
   return "imzanın koşullarına uyuyor";
 }
 
-function PersonCheck({ person, rules, templates, names, internalDomains, defaultTemplateId }: {
+function PersonCheck({ person, rules, bannerRules, templates, names, internalDomains, defaultTemplateId, custom }: {
   person: DirectoryUser;
   rules: Rule[];
+  bannerRules: Rule[];
   templates: Map<string, Template>;
   names: Names;
   internalDomains: string[];
   defaultTemplateId: string | null;
+  custom?: { recipient: string; mode: "new" | "reply" };
 }) {
   const sender = senderOf(person);
   const outside = "dis@ornek-alici.com";
   const inside = internalDomains[0] ? `ic@${internalDomains[0]}` : outside;
+  const internal = new Set(internalDomains.map((d) => d.toLowerCase()));
   const cases = [
-    { label: "Şirket dışına yeni posta", mode: "new" as const, recipients: [outside] },
-    { label: "Şirket dışına yanıt", mode: "reply" as const, recipients: [outside] },
-    { label: "Şirket içine yeni posta", mode: "new" as const, recipients: [inside] },
+    ...(custom ? [{ label: `${custom.recipient} adresine ${custom.mode === "reply" ? "yanıt" : "yeni posta"}`, mode: custom.mode, recipients: [custom.recipient], custom: true }] : []),
+    { label: "Şirket dışına yeni posta", mode: "new" as const, recipients: [outside], custom: false },
+    { label: "Şirket dışına yanıt", mode: "reply" as const, recipients: [outside], custom: false },
+    { label: "Şirket içine yeni posta", mode: "new" as const, recipients: [inside], custom: false },
   ];
   const now = new Date();
+  const values = fieldValues(person);
+  const results = cases.map((c) => {
+    const ctx = { sender, mode: c.mode, recipients: c.recipients, internalDomains, now };
+    const res = resolveWithDefault(rules, ctx, defaultTemplateId);
+    const rule = rules.find((r) => r.id === res.ruleId);
+    const template = res.templateId ? templates.get(res.templateId) : undefined;
+    const bannerId = resolve(bannerRules, ctx).templateId;
+    const banner = bannerId ? templates.get(bannerId) : undefined;
+    const why = res.viaDefault ? "hiçbir imzaya uymadığı için varsayılan imza" : rule ? reason(rule, sender, names) : "";
+    return { c, template, banner, why };
+  });
+  const first = results[0]!;
+  const external = first.c.recipients.some((r) => !internal.has(domainOf(r)));
+  const html = (first.template ? render(layoutForMessage(first.template.layout, { reply: first.c.mode === "reply", external }), values).html : "")
+    + (first.banner ? render(first.banner.layout, values).html : "");
 
   return (
     <div className="mt-4 rounded-md border border-border">
@@ -70,31 +90,29 @@ function PersonCheck({ person, rules, templates, names, internalDomains, default
         {(person.overrides.office_location ?? person.officeLocation) && <Badge>{person.overrides.office_location ?? person.officeLocation}</Badge>}
       </div>
       <ul className="divide-y divide-border">
-        {cases.map((c) => {
-          const res = resolveWithDefault(rules, { sender, mode: c.mode, recipients: c.recipients, internalDomains, now }, defaultTemplateId);
-          const rule = rules.find((r) => r.id === res.ruleId);
-          const template = res.templateId ? templates.get(res.templateId) : undefined;
-          const why = res.viaDefault ? "hiçbir imzaya uymadığı için varsayılan imza" : rule ? reason(rule, sender, names) : "";
-          return (
-            <li key={c.label} className="flex flex-wrap items-baseline justify-between gap-2 px-3 py-2 text-sm">
-              <span className="text-text-muted">{c.label}</span>
-              {template && why ? (
-                <span>
-                  <span className="font-semibold">{template.name}</span>
-                  <span className="text-text-muted"> · {why}</span>
-                </span>
-              ) : (
-                <span className="text-text-muted">İmza eklenmez</span>
-              )}
-            </li>
-          );
-        })}
+        {results.map(({ c, template, banner, why }) => (
+          <li key={c.label} className={`grid gap-0.5 px-3 py-2 text-sm ${c.custom ? "bg-accent-subtle" : ""}`}>
+            <span className="text-text-muted">{c.label}</span>
+            <span>
+              {template && why ? <><span className="font-semibold">{template.name}</span><span className="text-text-muted"> · {why}</span></> : <span className="text-text-muted">İmza eklenmez</span>}
+              {banner && <span className="block text-xs text-text-muted">+ Kampanya: <span className="font-semibold text-text">{banner.name}</span></span>}
+            </span>
+          </li>
+        ))}
       </ul>
+      {html && (
+        <div className="border-t border-border p-3">
+          <p className="mb-2 text-xs font-semibold text-text-muted">Önizleme: {first.c.label.toLocaleLowerCase("tr")}</p>
+          <div className="overflow-x-auto rounded-md bg-white p-3 text-black" dangerouslySetInnerHTML={{ __html: html }} />
+        </div>
+      )}
     </div>
   );
 }
 
-export default async function AssignmentsPage({ searchParams }: { searchParams: Promise<{ kisi?: string | string[] }> }) {
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export default async function AssignmentsPage({ searchParams }: { searchParams: Promise<{ kisi?: string | string[]; alici?: string | string[]; tur?: string | string[] }> }) {
   const [{ tenantId }, query] = await Promise.all([requirePanel(), searchParams]);
   const [tenant, templates, rules, groups, users] = await Promise.all([
     data.getTenant(tenantId), data.listTemplates(tenantId), data.listRules(tenantId), data.listGroups(tenantId), data.listUsers(tenantId, { limit: 5000 }),
@@ -117,6 +135,11 @@ export default async function AssignmentsPage({ searchParams }: { searchParams: 
   const nobody = unsigned.length;
 
   const q = typeof query.kisi === "string" ? query.kisi.trim() : "";
+  const recipient = typeof query.alici === "string" ? query.alici.trim().toLowerCase() : "";
+  const custom = EMAIL.test(recipient) ? { recipient, mode: query.tur === "reply" ? "reply" as const : "new" as const } : undefined;
+  const liveBanners = new Set(templates.filter((t) => t.kind === "banner" && t.status === "published").map((t) => t.id));
+  const bannerRules = rules.filter((r) => liveBanners.has(r.templateId));
+  const allTemplates = new Map(templates.map((t) => [t.id, t]));
   const needle = q.toLocaleLowerCase("tr");
   const person = q ? users.find((u) => u.email.toLowerCase() === needle || u.aliases.some((a) => a.toLowerCase() === needle))
     ?? users.find((u) => u.displayName.toLocaleLowerCase("tr").includes(needle) || u.email.toLowerCase().includes(needle)) : undefined;
@@ -220,17 +243,28 @@ export default async function AssignmentsPage({ searchParams }: { searchParams: 
           )}
         </Card>
         <Card title="Bir kişi hangi imzayı alıyor?" className="xl:sticky xl:top-4">
-          <form method="get" role="search" className="flex gap-2">
-            <label htmlFor="kisi" className="sr-only">Kişi ara</label>
-            <input id="kisi" name="kisi" list="kisiler" defaultValue={q} placeholder="Ad veya e-posta" className="h-9 min-w-0 flex-1 rounded-md border border-border-input bg-bg px-3 text-sm text-text" />
-            <datalist id="kisiler">
-              {users.slice(0, 2000).map((u) => <option key={u.id} value={u.email}>{u.displayName}</option>)}
-            </datalist>
-            <Button type="submit" variant="secondary"><Search aria-hidden className="size-4" /> Bak</Button>
+          <form method="get" role="search" className="grid gap-2">
+            <div className="flex gap-2">
+              <label htmlFor="kisi" className="sr-only">Kişi ara</label>
+              <input id="kisi" name="kisi" list="kisiler" defaultValue={q} placeholder="Gönderen: ad veya e-posta" className="h-9 min-w-0 flex-1 rounded-md border border-border-input bg-bg px-3 text-sm text-text" />
+              <datalist id="kisiler">
+                {users.slice(0, 2000).map((u) => <option key={u.id} value={u.email}>{u.displayName}</option>)}
+              </datalist>
+              <Button type="submit" variant="secondary"><Search aria-hidden className="size-4" /> Bak</Button>
+            </div>
+            <div className="flex gap-2">
+              <label htmlFor="alici" className="sr-only">Alıcı (isteğe bağlı)</label>
+              <input id="alici" name="alici" type="email" defaultValue={recipient} placeholder="Alıcı (isteğe bağlı)" className="h-9 min-w-0 flex-1 rounded-md border border-border-input bg-bg px-3 text-sm text-text" />
+              <label htmlFor="tur" className="sr-only">Posta türü</label>
+              <select id="tur" name="tur" defaultValue={custom?.mode ?? "new"} className="h-9 rounded-md border border-border-input bg-bg px-2 text-sm text-text">
+                <option value="new">Yeni posta</option>
+                <option value="reply">Yanıt</option>
+              </select>
+            </div>
           </form>
           {q && !person && <p className="mt-3 text-sm text-text-muted">&quot;{q}&quot; ile eşleşen kişi yok.</p>}
           {person && pilot && !pilot.has(person.id) && <p className="mt-3 text-sm text-warning">{person.displayName} pilotta değil: pilot modu açıkken postalarına imza eklenmez. Aşağıda pilot kapanınca alacağı imzalar var.</p>}
-          {person && <PersonCheck person={person} rules={liveRules} templates={byTemplate} names={names} internalDomains={internalDomains} defaultTemplateId={liveDefault} />}
+          {person && <PersonCheck person={person} rules={liveRules} bannerRules={bannerRules} templates={allTemplates} names={names} internalDomains={internalDomains} defaultTemplateId={liveDefault} custom={custom} />}
           {!q && <p className="mt-3 text-xs text-text-muted">Yalnızca kullanımdaki imzalar hesaba katılır.</p>}
         </Card>
       </div>
