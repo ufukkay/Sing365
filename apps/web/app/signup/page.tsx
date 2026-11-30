@@ -5,6 +5,9 @@ import { dbConfigured, entraConfigured, missingEntraSettings } from "@/lib/env";
 
 export const metadata = { title: "Kayıt ol" };
 
+// Entra settings are read at request time (they are not present when the image is built).
+export const dynamic = "force-dynamic";
+
 const needs = [
   "Microsoft 365 (Exchange Online) kullanan bir kuruluş",
   "Kuruluşta bir genel yönetici ya da ayrıcalıklı rol yöneticisi (izni bir kez verir)",
