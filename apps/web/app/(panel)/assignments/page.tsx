@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { ArrowDown, ArrowUp, PenLine, Search, UserRound } from "lucide-react";
-import { resolve, type Rule, type Sender } from "@sing365/rules";
+import { conditionsMatch, resolve, type Rule, type Sender } from "@sing365/rules";
 import { Badge, Button, Card, EmptyState, PageHeader } from "@/components/ui";
 import { requirePanel } from "@/lib/context";
 import { data } from "@/lib/data";
 import type { DirectoryUser, Template } from "@/lib/data/types";
-import { assignmentCounts, describeTargeting, namesFrom, senderOf, toTargeting, OFFICE_KEY, type Names } from "@/lib/targeting";
+import { assignmentCounts, describeConditions, describeTargeting, namesFrom, senderOf, toTargeting, OFFICE_KEY, type Names } from "@/lib/targeting";
 import { moveSignatureAction } from "../signatures/actions";
 
 export const metadata = { title: "Atamalar" };
@@ -37,6 +37,7 @@ function reason(rule: Rule, sender: Sender, names: Names): string {
   const office = (sender.attrs[OFFICE_KEY] ?? "").trim().toLocaleLowerCase("tr");
   const o = s.attr?.find((a) => a.key === OFFICE_KEY && (a.value ?? "").trim().toLocaleLowerCase("tr") === office);
   if (o) return `${o.value} ofisinde`;
+  if (s.conditions && conditionsMatch(s.conditions, sender)) return `${describeConditions({ match: s.conditions.match, conditions: s.conditions.items })} koşuluna uyuyor`;
   return "imzanın koşullarına uyuyor";
 }
 

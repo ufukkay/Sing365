@@ -69,6 +69,21 @@ describe("resolve", () => {
     expect(resolve([r], ctx(ayse)).templateId).toBeNull();
   });
 
+  it("condition sets need every item (all) or one item (any)", () => {
+    const items = [
+      { key: "job_title", op: "contains" as const, value: "manager" },
+      { key: "office_location", op: "equals" as const, value: "istanbul" },
+    ];
+    const all = rule({ id: "r", templateId: "t", senders: { conditions: { match: "all", items } } });
+    expect(resolve([all], ctx(ayse)).templateId).toBe("t");
+    expect(resolve([all], ctx({ ...ayse, attrs: { ...ayse.attrs, office_location: "Izmir" } })).templateId).toBeNull();
+    const any = rule({ id: "r", templateId: "t", senders: { conditions: { match: "any", items } } });
+    expect(resolve([any], ctx({ ...ayse, attrs: { ...ayse.attrs, office_location: "Izmir" } })).templateId).toBe("t");
+    expect(resolve([any], ctx(mehmet)).templateId).toBeNull();
+    const empty = rule({ id: "r", templateId: "t", senders: { conditions: { match: "all", items: [] } } });
+    expect(resolve([empty], ctx(ayse)).templateId).toBeNull();
+  });
+
   it("exceptions win over targeting", () => {
     const r = resolve([rule({ id: "r", templateId: "t", exceptions: { users: ["u-ayse"] } })], ctx(ayse));
     expect(r.templateId).toBeNull();

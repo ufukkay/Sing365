@@ -21,6 +21,16 @@ export interface SenderCondition {
   groups?: string[];
   departments?: string[];
   attr?: AttrCondition[];
+  /**
+   * Directory-field conditions taken together: "all" needs every item to hold (AND),
+   * "any" needs one (OR). Counts as one more alternative next to the lists above.
+   */
+  conditions?: ConditionSet;
+}
+
+export interface ConditionSet {
+  match: "all" | "any";
+  items: AttrCondition[];
 }
 
 export interface RecipientCondition {
@@ -122,6 +132,12 @@ function attrMatches(c: AttrCondition, sender: Sender): boolean {
   }
 }
 
+/** Whether a condition set holds for the sender. An empty set never matches. */
+export function conditionsMatch(set: ConditionSet | undefined, sender: Sender): boolean {
+  if (!set || set.items.length === 0) return false;
+  return set.match === "all" ? set.items.every((c) => attrMatches(c, sender)) : set.items.some((c) => attrMatches(c, sender));
+}
+
 /** Returns a human-readable reason when the sender matches, or null. */
 export function senderMatches(cond: SenderCondition | undefined, sender: Sender): string | null {
   if (!cond) return null;
@@ -133,6 +149,7 @@ export function senderMatches(cond: SenderCondition | undefined, sender: Sender)
   if (dept && cond.departments?.some((d) => norm(d) === dept)) return `${sender.department} departmanı`;
   const attr = cond.attr?.find((a) => attrMatches(a, sender));
   if (attr) return `${attr.key} özelliği ${attr.op}${attr.value ? ` ${attr.value}` : ""}`;
+  if (conditionsMatch(cond.conditions, sender)) return "koşullara uyuyor";
   return null;
 }
 

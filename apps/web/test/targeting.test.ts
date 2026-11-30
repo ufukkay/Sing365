@@ -12,7 +12,7 @@ function person(id: string, extra: Partial<DirectoryUser> = {}): DirectoryUser {
   };
 }
 
-const none: Targeting = { all: false, groups: [], departments: [], offices: [], users: [], exceptUsers: [], exceptGroups: [] };
+const none: Targeting = { all: false, groups: [], departments: [], offices: [], users: [], match: "all", conditions: [], exceptUsers: [], exceptGroups: [] };
 
 function rule(id: string, priority: number, t: Targeting, extra: Partial<Rule> = {}): Rule {
   return { id, templateId: `t-${id}`, priority, enabled: true, appliesTo: "both", recipients: { scope: "any" }, senders: toSenders(t), exceptions: toExceptions(t), ...extra };
@@ -25,6 +25,25 @@ describe("targeting", () => {
     expect(r.senders.attr).toEqual([{ key: "office_location", op: "equals", value: "İstanbul" }]);
     expect(toTargeting(r)).toEqual(t);
     expect(editableRule([r])).toBe(r);
+  });
+
+  it("targets by Entra field conditions joined with ve / veya", () => {
+    const t: Targeting = {
+      ...none,
+      conditions: [
+        { key: "department", op: "equals", value: "Satış" },
+        { key: "city", op: "equals", value: "İzmir" },
+      ],
+    };
+    const r = rule("a", 10, t);
+    expect(toTargeting(r)).toEqual(t);
+    expect(editableRule([r])).toBe(r);
+    expect(inAudience(r, senderOf(person("ayse", { department: "satış", city: "İzmir" })))).toBe(true);
+    expect(inAudience(r, senderOf(person("can", { department: "Satış", city: "Ankara" })))).toBe(false);
+    const any = rule("b", 10, { ...t, match: "any" });
+    expect(inAudience(any, senderOf(person("can", { department: "Satış", city: "Ankara" })))).toBe(true);
+    expect(describeTargeting(t, namesFrom([], []))).toBe('Departman eşittir "Satış" ve Şehir eşittir "İzmir" olanlar');
+    expect(toSenders({ ...t, conditions: [{ key: "job_title", op: "equals", value: " " }] }).conditions).toBeUndefined();
   });
 
   it("matches any chosen target and honours exceptions", () => {
