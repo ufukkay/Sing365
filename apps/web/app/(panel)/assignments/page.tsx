@@ -103,9 +103,11 @@ export default async function AssignmentsPage({ searchParams }: { searchParams: 
   const ruleOf = new Map(rules.map((r) => [r.templateId, r]));
   const ordered = [...signatures].sort((a, b) => (ruleOf.get(a.id)?.priority ?? 999) - (ruleOf.get(b.id)?.priority ?? 999) || a.name.localeCompare(b.name, "tr"));
   const liveRules = rules.filter((r) => byTemplate.get(r.templateId)?.status === "published");
-  const counts = assignmentCounts(liveRules, users, internalDomains);
+  const pilot = tenant?.settings.pilot?.enabled ? new Set(tenant.settings.pilot.userIds) : null;
+  const reached = pilot ? users.filter((u) => pilot.has(u.id)) : users;
+  const counts = assignmentCounts(liveRules, reached, internalDomains);
   const targeted = assignmentCounts(rules.filter((r) => byTemplate.has(r.templateId)), users, internalDomains);
-  const nobody = users.length - [...counts.values()].reduce((sum, c) => sum + c.receives, 0);
+  const nobody = reached.length - [...counts.values()].reduce((sum, c) => sum + c.receives, 0);
 
   const q = typeof query.kisi === "string" ? query.kisi.trim() : "";
   const needle = q.toLocaleLowerCase("tr");
@@ -118,6 +120,12 @@ export default async function AssignmentsPage({ searchParams }: { searchParams: 
         title="Atamalar"
         description="Hangi imzanın kimlerin postalarına eklendiğini görün ve sırasını belirleyin. Bir kişi birden fazla imzaya uyuyorsa listede üstte olan kullanılır."
       />
+      {pilot && (
+        <p role="status" className="mb-4 rounded-md border border-warning bg-surface-raised px-3 py-2 text-sm">
+          <strong>Pilot modu açık.</strong> İmzalar yalnızca pilottaki {n(reached.length)} kişinin postalarına ekleniyor; sayılar da bu kişilere göre.{" "}
+          <Link href="/settings#pilot" className="font-semibold text-accent hover:underline">Pilot ayarları</Link>
+        </p>
+      )}
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
         <Card title="Kimler hangi imzayı alır">
           {ordered.length === 0 ? (
@@ -173,7 +181,9 @@ export default async function AssignmentsPage({ searchParams }: { searchParams: 
               <p className="mt-3 text-sm text-text-muted">
                 {nobody > 0
                   ? `${n(nobody)} kişinin dışarıya giden yeni postalarına şu an hiçbir imza eklenmiyor.`
-                  : `Dizindeki ${n(users.length)} kişinin hepsine bir imza ekleniyor.`}
+                  : pilot
+                    ? `Pilottaki ${n(reached.length)} kişinin hepsine bir imza ekleniyor.`
+                    : `Dizindeki ${n(users.length)} kişinin hepsine bir imza ekleniyor.`}
               </p>
             </>
           )}
@@ -188,6 +198,7 @@ export default async function AssignmentsPage({ searchParams }: { searchParams: 
             <Button type="submit" variant="secondary"><Search aria-hidden className="size-4" /> Bak</Button>
           </form>
           {q && !person && <p className="mt-3 text-sm text-text-muted">&quot;{q}&quot; ile eşleşen kişi yok.</p>}
+          {person && pilot && !pilot.has(person.id) && <p className="mt-3 text-sm text-warning">{person.displayName} pilotta değil: pilot modu açıkken postalarına imza eklenmez. Aşağıda pilot kapanınca alacağı imzalar var.</p>}
           {person && <PersonCheck person={person} rules={liveRules} templates={byTemplate} names={names} internalDomains={internalDomains} />}
           {!q && <p className="mt-3 text-xs text-text-muted">Yalnızca kullanımdaki imzalar hesaba katılır.</p>}
         </Card>

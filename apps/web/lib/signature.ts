@@ -1,6 +1,6 @@
 import { layoutForMessage, render, type FieldValues } from "@sing365/render";
 import { domainOf, resolve, type Mode, type TraceEntry } from "@sing365/rules";
-import type { DataLayer, DirectoryUser } from "./data/types";
+import type { DataLayer, DirectoryUser, TenantSettings } from "./data/types";
 
 /** Directory values for placeholders. Overrides (self-service, admin edits) win over synced values. */
 export function fieldValues(u: DirectoryUser): FieldValues {
@@ -49,13 +49,22 @@ export type SignatureResult =
       text: string;
       missing: string[];
       trace: TraceEntry[];
+      /** True when pilot mode is on and this person is not in the pilot. */
+      outsidePilot?: boolean;
     };
+
+/** Whether pilot mode lets this person get signatures (always true when pilot mode is off). */
+export function inPilot(settings: TenantSettings | undefined, userId: string): boolean {
+  const pilot = settings?.pilot;
+  return !pilot?.enabled || pilot.userIds.includes(userId);
+}
 
 export async function buildSignature(db: DataLayer, req: SignatureRequest): Promise<SignatureResult> {
   const tenant = await db.getTenant(req.tenantId);
   if (!tenant) return { ok: false, reason: "tenant_not_found", trace: [] };
   const user = await db.findUserByEmail(tenant.id, req.from);
   if (!user || !user.accountEnabled) return { ok: false, reason: "unknown_sender", trace: [] };
+  if (!inPilot(tenant.settings, user.id)) return { ok: true, templateId: null, version: null, html: "", text: "", missing: [], trace: [], outsidePilot: true };
 
   const rules = await db.listRules(tenant.id);
   const templates = await db.listTemplates(tenant.id);

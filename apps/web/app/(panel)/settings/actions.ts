@@ -1,6 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { requirePanel } from "@/lib/context";
+import { redirect } from "next/navigation";
 import { data } from "@/lib/data";
 
 export interface RelayKeyState {
@@ -15,4 +16,19 @@ export async function createRelayKeyAction(_prev: RelayKeyState): Promise<RelayK
   revalidatePath("/settings");
   revalidatePath("/");
   return { key };
+}
+
+/** Turns pilot mode on or off and sets who is in the pilot. Ids must be the tenant's own people. */
+export async function savePilotAction(form: FormData) {
+  const { tenantId } = await requirePanel();
+  const enabled = form.get("pilot") === "on";
+  const wanted = [...new Set(form.getAll("pilotUsers").filter((v): v is string => typeof v === "string" && v.length > 0))].slice(0, 500);
+  const people = new Set((await data.listPeople(tenantId)).map((p) => p.id));
+  const userIds = wanted.filter((id) => people.has(id));
+  if (enabled && userIds.length === 0) redirect("/settings?pilot=empty#pilot");
+  await data.updateTenantSettings(tenantId, { pilot: { enabled, userIds } });
+  revalidatePath("/settings");
+  revalidatePath("/assignments");
+  revalidatePath("/");
+  redirect("/settings?pilot=saved#pilot");
 }

@@ -72,6 +72,15 @@ describe.runIf(ADMIN_URL && APP_URL)("Postgres data layer + signature", () => {
     expect(await data.getTenantByRelayKey("")).toBeNull();
   });
 
+  it("merges tenant settings and reads them back", async () => {
+    const data = postgresData(db);
+    expect((await data.getTenant(tenantId))?.settings).toEqual({});
+    await data.updateTenantSettings(tenantId, { pilot: { enabled: true, userIds: ["a"] } });
+    expect((await data.getTenant(tenantId))?.settings.pilot).toEqual({ enabled: true, userIds: ["a"] });
+    await data.updateTenantSettings(tenantId, { pilot: { enabled: false, userIds: [] } });
+    expect((await data.getTenant(tenantId))?.settings.pilot?.enabled).toBe(false);
+  });
+
   it("returns nothing for another tenant", async () => {
     const other = (await upsertTenantOnConsent(db, "44444444-4444-4444-8444-444444444444", "Diğer")).id;
     const data = postgresData(db);

@@ -12,7 +12,7 @@ export interface PickOption {
 const SHOWN = 40;
 
 /** Searchable multi-select: chosen items as removable chips, a filter box and a short result list. */
-function MultiPick({ name, label, help, options, initial, placeholder }: {
+export function MultiPick({ name, label, help, options, initial, placeholder }: {
   name: string;
   label: string;
   help?: string;

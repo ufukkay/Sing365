@@ -2,7 +2,7 @@ import type { Layout } from "@sing365/render";
 import type { Rule } from "@sing365/rules";
 import type { Db } from "@sing365/db";
 import { newRelayKey, relayKeyHash } from "../relay-key";
-import type { DataLayer, DirectoryGroup, DirectoryUser, SyncStatus, Template, Tenant } from "./types";
+import type { DataLayer, DirectoryGroup, DirectoryUser, SyncStatus, Template, Tenant, TenantSettings } from "./types";
 
 /** Postgres implementation of the DataLayer contract. Every tenant read goes through db.forTenant (RLS). */
 
@@ -81,6 +81,7 @@ interface TenantRow {
   deployment_mode: Tenant["deploymentMode"];
   consent_status: Tenant["consentStatus"];
   relay_key_set: boolean;
+  settings: TenantSettings | null;
 }
 const toTenant = (r: TenantRow): Tenant => ({
   id: r.id,
@@ -90,23 +91,27 @@ const toTenant = (r: TenantRow): Tenant => ({
   deploymentMode: r.deployment_mode,
   consentStatus: r.consent_status,
   relayKeySet: r.relay_key_set,
+  settings: r.settings ?? {},
 });
 
 export function postgresData(db: Db): DataLayer {
   return {
     async getTenant(id) {
-      const [r] = await db.sql<TenantRow[]>`select id, entra_tenant_id, name, domains, deployment_mode, consent_status, relay_token_hash is not null as relay_key_set from tenants where id = ${id}`;
+      const [r] = await db.sql<TenantRow[]>`select id, entra_tenant_id, name, domains, deployment_mode, consent_status, relay_token_hash is not null as relay_key_set, settings from tenants where id = ${id}`;
       return r ? toTenant(r) : null;
     },
     async getTenantByEntraId(tid) {
-      const [r] = await db.sql<TenantRow[]>`select id, entra_tenant_id, name, domains, deployment_mode, consent_status, relay_token_hash is not null as relay_key_set from tenants where entra_tenant_id = ${tid}`;
+      const [r] = await db.sql<TenantRow[]>`select id, entra_tenant_id, name, domains, deployment_mode, consent_status, relay_token_hash is not null as relay_key_set, settings from tenants where entra_tenant_id = ${tid}`;
       return r ? toTenant(r) : null;
     },
     async getTenantByRelayKey(key) {
       if (!key) return null;
-      const [r] = await db.sql<TenantRow[]>`select id, entra_tenant_id, name, domains, deployment_mode, consent_status, relay_token_hash is not null as relay_key_set from tenants
+      const [r] = await db.sql<TenantRow[]>`select id, entra_tenant_id, name, domains, deployment_mode, consent_status, relay_token_hash is not null as relay_key_set, settings from tenants
         where relay_token_hash = ${relayKeyHash(key)}`;
       return r ? toTenant(r) : null;
+    },
+    async updateTenantSettings(tenantId, patch) {
+      await db.sql`update tenants set settings = settings || ${db.sql.json(patch as never)} where id = ${tenantId}`;
     },
     async createRelayKey(tenantId) {
       const key = newRelayKey();

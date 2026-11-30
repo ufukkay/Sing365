@@ -18,6 +18,7 @@ const tenant: Tenant = {
   deploymentMode: "client",
   consentStatus: "granted",
   relayKeySet: false,
+  settings: {},
 };
 
 const groups: DirectoryGroup[] = [
@@ -164,6 +165,9 @@ export const seedData: DataLayer = {
   },
   async getTenantByRelayKey(key) {
     return key && relayHashes.get(tenant.id) === relayKeyHash(key) ? tenant : null;
+  },
+  async updateTenantSettings(tenantId, patch) {
+    if (tenantId === tenant.id) tenant.settings = { ...tenant.settings, ...patch };
   },
   async createRelayKey(tenantId) {
     const key = newRelayKey();

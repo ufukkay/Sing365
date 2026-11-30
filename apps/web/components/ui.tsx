@@ -100,9 +100,9 @@ export function Badge({ tone = "neutral", icon, children }: { tone?: Tone; icon?
   );
 }
 
-export function Card({ title, actions, children, className }: { title?: string; actions?: ReactNode; children: ReactNode; className?: string }) {
+export function Card({ title, actions, children, className, id }: { title?: string; actions?: ReactNode; children: ReactNode; className?: string; id?: string }) {
   return (
-    <section className={cx("rounded-lg border border-border bg-surface-raised p-4 shadow-card", className)}>
+    <section id={id} className={cx("rounded-lg border border-border bg-surface-raised p-4 shadow-card", className)}>
       {(title || actions) && (
         <header className="mb-3 flex items-center justify-between gap-3">
           {title && <h2 className="text-base font-semibold">{title}</h2>}

@@ -38,4 +38,18 @@ describe("buildSignature on seed data", () => {
     expect((await buildSignature(seedData, { ...base, from: "nobody@example.com", mode: "new", recipients: [] })).ok).toBe(false);
     expect((await buildSignature(seedData, { ...base, tenantId: "other", from: "ayse.yilmaz@example.com", mode: "new", recipients: [] })).ok).toBe(false);
   });
+
+  it("pilot mode signs only the people in the pilot", async () => {
+    try {
+      await seedData.updateTenantSettings(SEED_TENANT_ID, { pilot: { enabled: true, userIds: ["u-2"] } });
+      const out = await buildSignature(seedData, { ...base, from: "ayse.yilmaz@example.com", mode: "new", recipients: ["client@other.com"] });
+      expect(out.ok && out.templateId).toBeNull();
+      expect(out.ok && out.outsidePilot).toBe(true);
+      const off = await seedData.updateTenantSettings(SEED_TENANT_ID, { pilot: { enabled: false, userIds: ["u-2"] } }).then(() =>
+        buildSignature(seedData, { ...base, from: "ayse.yilmaz@example.com", mode: "new", recipients: ["client@other.com"] }));
+      expect(off.ok && off.templateId).toBe("t-sales");
+    } finally {
+      await seedData.updateTenantSettings(SEED_TENANT_ID, { pilot: undefined });
+    }
+  });
 });

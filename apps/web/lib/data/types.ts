@@ -18,6 +18,13 @@ export interface Tenant {
   consentStatus: "pending" | "granted" | "revoked";
   /** Whether a relay key exists (the key itself is stored only as a hash). */
   relayKeySet: boolean;
+  settings: TenantSettings;
+}
+
+/** Panel settings kept per tenant (tenants.settings). Every field is optional so old rows read as defaults. */
+export interface TenantSettings {
+  /** Pilot mode: only these people get signatures, whatever the signatures' own audiences say. */
+  pilot?: { enabled: boolean; userIds: string[] };
 }
 
 export interface DirectoryUser {
@@ -112,6 +119,8 @@ export interface DataLayer {
   getTenantByRelayKey(key: string): Promise<Tenant | null>;
   /** Makes a new relay key for the tenant, replacing any earlier one, and returns it (shown once). */
   createRelayKey(tenantId: string): Promise<string>;
+  /** Merges the given top-level keys into the tenant's settings. */
+  updateTenantSettings(tenantId: string, patch: Partial<TenantSettings>): Promise<void>;
   /** People by display name; `q` searches name and address. At most `limit` (default 500). */
   /** Active (enabled) accounts only. */
   listUsers(tenantId: string, opts?: { q?: string; limit?: number }): Promise<DirectoryUser[]>;
