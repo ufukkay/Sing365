@@ -1,6 +1,7 @@
 "use client";
 
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { senderMatches, type AttrCondition, type Sender, type SenderCondition } from "@sing365/rules";
 import { Plus, Search, X } from "lucide-react";
 
 export interface PickOption {
@@ -12,16 +13,20 @@ export interface PickOption {
 const SHOWN = 40;
 
 /** Searchable multi-select: chosen items as removable chips, a filter box and a short result list. */
-export function MultiPick({ name, label, help, options, initial, placeholder }: {
+export function MultiPick({ name, label, help, options, initial, placeholder, onChange }: {
   name: string;
   label: string;
   help?: string;
   options: PickOption[];
   initial: string[];
   placeholder: string;
+  onChange?: (values: string[]) => void;
 }) {
   const id = useId();
   const [selected, setSelected] = useState<string[]>(initial);
+  const report = useRef(onChange);
+  report.current = onChange;
+  useEffect(() => { report.current?.(selected); }, [selected]);
   const [q, setQ] = useState("");
   const byValue = useMemo(() => new Map(options.map((o) => [o.value, o])), [options]);
   const needle = q.trim().toLocaleLowerCase("tr");
@@ -104,15 +109,19 @@ const OPS = [
 const control = "h-9 min-w-0 rounded-md border border-border-input bg-bg px-2 text-sm text-text";
 
 /** "Entra alanı [işlem] değer" rows joined with ve/veya. Posts conditionKey/Op/Value lists and conditionMatch. */
-function ConditionBuilder({ fields, suggestions, initial, initialMatch }: {
+function ConditionBuilder({ fields, suggestions, initial, initialMatch, onChange }: {
   fields: { key: string; label: string; group: string }[];
   suggestions: Record<string, string[]>;
   initial: ConditionRow[];
   initialMatch: "all" | "any";
+  onChange?: (rows: ConditionRow[], match: "all" | "any") => void;
 }) {
   const id = useId();
   const [rows, setRows] = useState<ConditionRow[]>(initial);
   const [match, setMatch] = useState(initialMatch);
+  const report = useRef(onChange);
+  report.current = onChange;
+  useEffect(() => { report.current?.(rows, match); }, [rows, match]);
   const groups = useMemo(() => [...new Set(fields.map((f) => f.group))], [fields]);
   const update = (i: number, patch: Partial<ConditionRow>) => setRows((r) => r.map((row, j) => (j === i ? { ...row, ...patch } : row)));
   const used = [...new Set(rows.map((r) => r.key))].filter((k) => suggestions[k]?.length);
@@ -205,12 +214,78 @@ export interface TargetPickerProps {
   people: PickOption[];
   fields: { key: string; label: string; group: string }[];
   suggestions: Record<string, string[]>;
+  /** Everyone in the directory, in the rule engine's terms, for the live audience count. */
+  directory: AudiencePerson[];
+}
+
+export interface AudiencePerson extends Sender {
+  name: string;
 }
 
 /** "Who gets this signature": everyone, or any of the chosen groups, departments, offices and people; minus exceptions. */
-export function TargetPicker({ initial, groups, departments, offices, people, fields, suggestions }: TargetPickerProps) {
+const OFFICE = "office_location";
+
+/** "N kişi kapsamda" with names, recomputed with the same rule engine the relay uses. */
+function AudiencePreview({ directory, senders, exceptions, total }: {
+  directory: AudiencePerson[];
+  senders: SenderCondition;
+  exceptions: SenderCondition;
+  total: number;
+}) {
+  const matched = useMemo(
+    () => directory.filter((p) => senderMatches(senders, p) !== null && senderMatches(exceptions, p) === null),
+    [directory, senders, exceptions],
+  );
+  const SHOW = 200;
+  return (
+    <div role="status" aria-live="polite" className="rounded-md border border-accent/40 bg-accent-subtle px-3 py-2 text-sm">
+      <p>
+        <strong>{matched.length.toLocaleString("tr-TR")} kişi</strong> kapsamda
+        <span className="text-text-muted"> (dizindeki {total.toLocaleString("tr-TR")} kişiden)</span>
+        {matched.length > 0 && <span className="text-text-muted">: {matched.slice(0, 5).map((p) => p.name).join(", ")}{matched.length > 5 ? ` ve ${matched.length - 5} kişi daha` : ""}</span>}
+      </p>
+      {matched.length > 5 && (
+        <details className="mt-1">
+          <summary className="cursor-pointer text-xs font-semibold text-accent">Listeyi göster</summary>
+          <ul className="mt-1 max-h-56 overflow-y-auto text-xs">
+            {matched.slice(0, SHOW).map((p) => (
+              <li key={p.id} className="flex justify-between gap-3 py-0.5"><span>{p.name}</span><span className="text-text-muted">{p.email}</span></li>
+            ))}
+            {matched.length > SHOW && <li className="py-0.5 text-text-muted">ve {matched.length - SHOW} kişi daha</li>}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+}
+
+const clean = (values: string[]) => [...new Set(values.map((v) => v.trim()).filter(Boolean))];
+
+export function TargetPicker({ initial, groups, departments, offices, people, fields, suggestions, directory }: TargetPickerProps) {
   const [all, setAll] = useState(initial.all);
   const hasExceptions = initial.exceptUsers.length + initial.exceptGroups.length > 0;
+  const [picked, setPicked] = useState({
+    groups: initial.groups, departments: initial.departments, offices: initial.offices, users: initial.users,
+    exceptGroups: initial.exceptGroups, exceptUsers: initial.exceptUsers,
+  });
+  const [conds, setConds] = useState<{ rows: ConditionRow[]; match: "all" | "any" }>({ rows: initial.conditions, match: initial.match });
+  const pick = (key: keyof typeof picked) => (values: string[]) => setPicked((p) => (p[key] === values ? p : { ...p, [key]: values }));
+  const opNeedsValue = (op: string) => OPS.find((o) => o.value === op)?.needsValue ?? true;
+
+  const senders = useMemo<SenderCondition>(() => {
+    if (all) return { all: true };
+    const items: AttrCondition[] = conds.rows
+      .filter((r) => r.key && (!opNeedsValue(r.op) || r.value?.trim()))
+      .map((r) => ({ key: r.key, op: r.op as AttrCondition["op"], value: r.value?.trim() }));
+    return {
+      groups: clean(picked.groups),
+      departments: clean(picked.departments),
+      users: clean(picked.users),
+      attr: clean(picked.offices).map((value) => ({ key: OFFICE, op: "equals" as const, value })),
+      ...(items.length ? { conditions: { match: conds.match, items } } : {}),
+    };
+  }, [all, picked, conds]);
+  const exceptions = useMemo<SenderCondition>(() => ({ groups: clean(picked.exceptGroups), users: clean(picked.exceptUsers) }), [picked]);
 
   return (
     <div className="grid gap-3">
@@ -232,21 +307,22 @@ export function TargetPicker({ initial, groups, departments, offices, people, fi
         <>
           <p className="text-xs text-text-muted">Seçtiklerinizden herhangi birine uyan herkes bu imzayı alır.</p>
           <div className="grid gap-3 md:grid-cols-2">
-            <MultiPick name="groups" label="Gruplar" options={groups} initial={initial.groups} placeholder="Grup ara" />
-            <MultiPick name="departments" label="Departmanlar" options={departments} initial={initial.departments} placeholder="Departman ara" />
-            <MultiPick name="offices" label="Ofisler" options={offices} initial={initial.offices} placeholder="Ofis ara" />
-            <MultiPick name="users" label="Kişiler" options={people} initial={initial.users} placeholder="Ad veya e-posta ara" />
-            <ConditionBuilder fields={fields} suggestions={suggestions} initial={initial.conditions} initialMatch={initial.match} />
+            <MultiPick name="groups" label="Gruplar" options={groups} initial={initial.groups} placeholder="Grup ara" onChange={pick("groups")} />
+            <MultiPick name="departments" label="Departmanlar" options={departments} initial={initial.departments} placeholder="Departman ara" onChange={pick("departments")} />
+            <MultiPick name="offices" label="Ofisler" options={offices} initial={initial.offices} placeholder="Ofis ara" onChange={pick("offices")} />
+            <MultiPick name="users" label="Kişiler" options={people} initial={initial.users} placeholder="Ad veya e-posta ara" onChange={pick("users")} />
+            <ConditionBuilder fields={fields} suggestions={suggestions} initial={initial.conditions} initialMatch={initial.match} onChange={(rows, match) => setConds({ rows, match })} />
           </div>
         </>
       )}
       <details open={hasExceptions} className="rounded-md border border-border bg-surface px-3 py-2">
         <summary className="cursor-pointer text-sm font-medium">Hariç tutulanlar{hasExceptions ? ` (${initial.exceptUsers.length + initial.exceptGroups.length})` : ""}</summary>
         <div className="mt-3 grid gap-3 pb-1 md:grid-cols-2">
-          <MultiPick name="exceptGroups" label="Hariç gruplar" options={groups} initial={initial.exceptGroups} placeholder="Grup ara" />
-          <MultiPick name="exceptUsers" label="Hariç kişiler" options={people} initial={initial.exceptUsers} placeholder="Ad veya e-posta ara" />
+          <MultiPick name="exceptGroups" label="Hariç gruplar" options={groups} initial={initial.exceptGroups} placeholder="Grup ara" onChange={pick("exceptGroups")} />
+          <MultiPick name="exceptUsers" label="Hariç kişiler" options={people} initial={initial.exceptUsers} placeholder="Ad veya e-posta ara" onChange={pick("exceptUsers")} />
         </div>
       </details>
+      <AudiencePreview directory={directory} senders={senders} exceptions={exceptions} total={directory.length} />
     </div>
   );
 }

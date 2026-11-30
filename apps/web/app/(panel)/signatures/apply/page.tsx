@@ -7,7 +7,7 @@ import { requirePanel } from "@/lib/context";
 import { data } from "@/lib/data";
 import type { DirectoryGroup, DirectoryUser, Template } from "@/lib/data/types";
 import { TargetPicker } from "@/components/target-picker";
-import { conditionFields, editableRule, emptyTargeting, facet, toTargeting } from "@/lib/targeting";
+import { conditionFields, editableRule, emptyTargeting, facet, OFFICE_KEY, senderOf, toTargeting } from "@/lib/targeting";
 import { fieldValues } from "@/lib/signature";
 import { hasSignatureContent, parseVisualLayout, visualSampleSources } from "@/lib/visual-signature";
 import { changeVisualTemplateStatusAction, configureTemplateApplicationAction } from "../actions";
@@ -82,6 +82,13 @@ function ScopeForm({ template, groups, users, rule }: { template: Template; grou
           people={users.map((u) => ({ value: u.id, label: u.displayName, hint: u.email }))}
           fields={conditionFields}
           suggestions={suggestions}
+          directory={users.map((u) => {
+            const s = senderOf(u);
+            // Only what the engine can test here: condition fields and office, non-empty values.
+            const attrs = Object.fromEntries([...conditionFields.map((f) => f.key), OFFICE_KEY]
+              .map((k) => [k, s.attrs[k] ?? ""] as const).filter(([, v]) => v));
+            return { ...s, attrs, name: u.displayName };
+          })}
         />
       <div className="grid gap-4 sm:grid-cols-2">
           <label className="flex min-w-0 flex-col gap-1.5 font-medium">
