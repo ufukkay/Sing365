@@ -273,4 +273,26 @@ export const seedData: DataLayer = {
     }
     return true;
   },
+  async saveBanner(tenantId, input) {
+    if (tenantId !== SEED_TENANT_ID) return null;
+    let id = input.id;
+    const now = new Date().toISOString();
+    if (id) {
+      const t = templates.find((x) => x.id === id && x.kind === "banner");
+      if (!t) return null;
+      Object.assign(t, { name: input.name, layout: input.layout, status: input.status, version: t.version + 1, updatedAt: now });
+      for (let i = rules.length - 1; i >= 0; i--) if (rules[i]!.templateId === id) rules.splice(i, 1);
+    } else {
+      id = `b-${templates.length + 1}-${Date.now()}`;
+      templates.push({ id, name: input.name, kind: "banner", status: input.status, version: 1, layout: input.layout, updatedAt: now });
+    }
+    rules.push({ id: `r-${id}`, templateId: id, priority: 100, enabled: true, ...input.rule });
+    return id;
+  },
+  async deleteBanner(tenantId, bannerId) {
+    if (tenantId !== SEED_TENANT_ID) return;
+    const at = templates.findIndex((t) => t.id === bannerId && t.kind === "banner");
+    if (at >= 0) templates.splice(at, 1);
+    for (let i = rules.length - 1; i >= 0; i--) if (rules[i]!.templateId === bannerId) rules.splice(i, 1);
+  },
 };

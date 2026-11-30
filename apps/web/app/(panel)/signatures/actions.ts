@@ -2,13 +2,14 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { layoutForMessage, render, type FieldValues, type Layout } from "@sing365/render";
-import type { AttrCondition, Mode, Rule } from "@sing365/rules";
+import type { Mode, Rule } from "@sing365/rules";
 import { requirePanel } from "@/lib/context";
 import { data } from "@/lib/data";
 import { htmlLayout, htmlProblems } from "@/lib/html-template";
 import { fieldValues } from "@/lib/signature";
 import { addStarterTemplates } from "@/lib/starter";
-import { CONDITION_OPS, MAX_CONDITIONS, editableRule, hasTargets, toExceptions, validCondition, toSenders, toTargeting, type Targeting } from "@/lib/targeting";
+import { submittedTargeting } from "@/lib/targeting-form";
+import { editableRule, toExceptions, toSenders, toTargeting } from "@/lib/targeting";
 import { hasSignatureContent, parseVisualLayout } from "@/lib/visual-signature";
 
 /** Creates the starter signatures and opens the full one, previewed for the signed-in admin. */
@@ -144,33 +145,6 @@ export async function saveVisualTemplateAction(_prev: VisualFormState, form: For
   redirect(applicationUrl(savedId, "draft"));
 }
 
-const MAX_TARGETS = 500;
-
-function submittedList(form: FormData, name: string): string[] {
-  return [...new Set(form.getAll(name).filter((v): v is string => typeof v === "string").map((v) => v.trim()).filter(Boolean))].slice(0, MAX_TARGETS);
-}
-
-/**
- * Condition rows arrive as parallel conditionKey/conditionOp/conditionValue lists.
- * Rows without a field are ignored; null means a row is incomplete (e.g. "eşittir" with no value).
- */
-function submittedConditions(form: FormData): AttrCondition[] | null {
-  const text = (name: string) => form.getAll(name).map((v) => (typeof v === "string" ? v.trim() : ""));
-  const keys = text("conditionKey");
-  const ops = text("conditionOp");
-  const values = text("conditionValue");
-  const out: AttrCondition[] = [];
-  for (let i = 0; i < keys.length && out.length < MAX_CONDITIONS; i++) {
-    if (!keys[i]) continue;
-    const op = CONDITION_OPS.find((o) => o.value === ops[i]);
-    if (!op) return null;
-    const c: AttrCondition = { key: keys[i]!, op: op.value, ...(op.needsValue ? { value: (values[i] ?? "").slice(0, 200) } : {}) };
-    if (!validCondition(c)) return null;
-    out.push(c);
-  }
-  return out;
-}
-
 export async function configureTemplateApplicationAction(form: FormData) {
   const { tenantId } = await requirePanel();
   const id = String(form.get("id") ?? "");
@@ -189,28 +163,9 @@ export async function configureTemplateApplicationAction(form: FormData) {
   const validPriority = priority === rule?.priority || (Number.isInteger(priority) && priority >= 1 && priority <= 999);
   if (version === null || !appliesTo || !scope || !validPriority) redirect(applicationUrl(id, "invalid"));
 
-  const targeting: Targeting = {
-    all: form.get("audience") !== "some",
-    groups: submittedList(form, "groups"),
-    departments: submittedList(form, "departments"),
-    offices: submittedList(form, "offices"),
-    users: submittedList(form, "users"),
-    match: form.get("conditionMatch") === "any" ? "any" : "all",
-    conditions: submittedConditions(form) ?? [],
-    exceptUsers: submittedList(form, "exceptUsers"),
-    exceptGroups: submittedList(form, "exceptGroups"),
-  };
-  if (!targeting.all && submittedConditions(form) === null) redirect(applicationUrl(id, "condition"));
-  if (targeting.all) Object.assign(targeting, { groups: [], departments: [], offices: [], users: [], conditions: [] });
-  if (!hasTargets(targeting)) redirect(applicationUrl(id, "empty_audience"));
-
-  // Ids must be the tenant's own; keep ones already saved even if they have left the directory since.
-  const [groups, people] = await Promise.all([data.listGroups(tenantId), data.listPeople(tenantId)]);
-  const known = new Set([...groups.map((g) => g.id), ...people.map((p) => p.id)]);
-  const saved = rule ? toTargeting(rule) : undefined;
-  const savedIds = new Set(saved ? [...saved.groups, ...saved.users, ...saved.exceptGroups, ...saved.exceptUsers] : []);
-  const unknown = [...targeting.groups, ...targeting.users, ...targeting.exceptGroups, ...targeting.exceptUsers].some((x) => !known.has(x) && !savedIds.has(x));
-  if (unknown) redirect(applicationUrl(id, "group"));
+  const parsed = await submittedTargeting(form, tenantId, rule ? toTargeting(rule) : undefined);
+  if ("problem" in parsed) redirect(applicationUrl(id, parsed.problem));
+  const { targeting } = parsed;
 
   const updated = await data.updateTemplateApplication(tenantId, id, {
     ruleId: rule?.id, version, priority, appliesTo, enabled,

@@ -52,4 +52,26 @@ describe("buildSignature on seed data", () => {
       await seedData.updateTenantSettings(SEED_TENANT_ID, { pilot: undefined });
     }
   });
+
+  it("adds a live campaign banner under the signature, only inside its dates", async () => {
+    const { bannerLayout } = await import("../lib/banner");
+    const id = await seedData.saveBanner(SEED_TENANT_ID, {
+      name: "Fuar",
+      layout: bannerLayout({ src: "https://cdn.example.com/fuar.png", width: 600, naturalWidth: 1200, naturalHeight: 200, href: "https://example.com/fuar", alt: "Fuar" }),
+      status: "published",
+      rule: { senders: { all: true }, exceptions: {}, recipients: { scope: "external" }, appliesTo: "new", activeFrom: "2026-11-30T00:00:00Z", activeUntil: "2026-12-05T00:00:00Z" },
+    });
+    try {
+      const during = await buildSignature(seedData, { ...base, from: "ayse.yilmaz@example.com", mode: "new", recipients: ["client@other.com"] });
+      expect(during.ok && during.bannerId).toBe(id);
+      expect(during.ok && during.html).toContain("fuar.png");
+      expect(during.ok && during.html).toContain("Ayşe Yılmaz");
+      const after = await buildSignature(seedData, { ...base, now: new Date("2026-12-06T10:00:00Z"), from: "ayse.yilmaz@example.com", mode: "new", recipients: ["client@other.com"] });
+      expect(after.ok && after.bannerId).toBeNull();
+      const reply = await buildSignature(seedData, { ...base, from: "ayse.yilmaz@example.com", mode: "reply", recipients: ["client@other.com"] });
+      expect(reply.ok && reply.bannerId).toBeNull();
+    } finally {
+      await seedData.deleteBanner(SEED_TENANT_ID, id!);
+    }
+  });
 });

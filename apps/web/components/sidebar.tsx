@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, PenLine, Settings, Users } from "lucide-react";
+import { LayoutDashboard, Megaphone, PenLine, Settings, Users } from "lucide-react";
 import { cx } from "./ui";
 
 const nav = [
   { href: "/", label: "Genel bakış", icon: LayoutDashboard },
   { href: "/signatures", label: "İmzalar", icon: PenLine },
   { href: "/assignments", label: "Atamalar", icon: Users },
+  { href: "/campaigns", label: "Kampanyalar", icon: Megaphone },
   { href: "/settings", label: "Ayarlar", icon: Settings },
 ];
 

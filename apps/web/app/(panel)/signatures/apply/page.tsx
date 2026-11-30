@@ -7,7 +7,8 @@ import { requirePanel } from "@/lib/context";
 import { data } from "@/lib/data";
 import type { DirectoryGroup, DirectoryUser, Template } from "@/lib/data/types";
 import { TargetPicker } from "@/components/target-picker";
-import { conditionFields, editableRule, emptyTargeting, facet, OFFICE_KEY, senderOf, toTargeting } from "@/lib/targeting";
+import { editableRule, emptyTargeting, toTargeting } from "@/lib/targeting";
+import { targetPickerProps } from "@/lib/target-picker-props";
 import { fieldValues } from "@/lib/signature";
 import { hasSignatureContent, parseVisualLayout, visualSampleSources } from "@/lib/visual-signature";
 import { changeVisualTemplateStatusAction, configureTemplateApplicationAction } from "../actions";
@@ -60,36 +61,13 @@ function TemplateFields({ template }: { template: Template }) {
 
 function ScopeForm({ template, groups, users, rule }: { template: Template; groups: DirectoryGroup[]; users: DirectoryUser[]; rule?: Rule }) {
   const targeting = (rule && toTargeting(rule)) ?? emptyTargeting();
-  const valuesOf = users.map(fieldValues);
-  const suggestions = Object.fromEntries(conditionFields.map((f) => [
-    f.key,
-    facet(users, (_, i) => valuesOf[i]?.[f.key] ?? undefined).slice(0, 200).map((x) => x.value),
-  ]));
   const priority = rule?.priority ?? 50;
-  const memberCount = new Map<string, number>();
-  for (const u of users) for (const g of u.groupIds) memberCount.set(g, (memberCount.get(g) ?? 0) + 1);
-  const people = (s: string) => `${s} kişi`;
 
   return (
     <form action={configureTemplateApplicationAction} key={`${template.id}:${template.version}`}>
       <TemplateFields template={template} />
       <div className="grid gap-4">
-        <TargetPicker
-          initial={targeting}
-          groups={groups.map((g) => ({ value: g.id, label: g.displayName, hint: people(String(memberCount.get(g.id) ?? 0)) }))}
-          departments={facet(users, (u) => u.overrides.department ?? u.department).map((f) => ({ value: f.value, label: f.value, hint: people(String(f.count)) }))}
-          offices={facet(users, (u) => u.overrides.office_location ?? u.officeLocation).map((f) => ({ value: f.value, label: f.value, hint: people(String(f.count)) }))}
-          people={users.map((u) => ({ value: u.id, label: u.displayName, hint: u.email }))}
-          fields={conditionFields}
-          suggestions={suggestions}
-          directory={users.map((u) => {
-            const s = senderOf(u);
-            // Only what the engine can test here: condition fields and office, non-empty values.
-            const attrs = Object.fromEntries([...conditionFields.map((f) => f.key), OFFICE_KEY]
-              .map((k) => [k, s.attrs[k] ?? ""] as const).filter(([, v]) => v));
-            return { ...s, attrs, name: u.displayName };
-          })}
-        />
+        <TargetPicker {...targetPickerProps(users, groups, targeting)} />
       <div className="grid gap-4 sm:grid-cols-2">
           <label className="flex min-w-0 flex-col gap-1.5 font-medium">
             Hangi alıcılara giden postalarda?

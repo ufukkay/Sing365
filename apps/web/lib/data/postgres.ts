@@ -295,5 +295,33 @@ export function postgresData(db: Db): DataLayer {
         returning id`);
       return rows.length > 0;
     },
+    async saveBanner(tenantId, input) {
+      const { rule } = input;
+      return db.forTenant(tenantId, async (tx) => {
+        let id = input.id;
+        if (id) {
+          const [t] = await tx<{ id: string }[]>`
+            update templates set name = ${input.name}, layout = ${tx.json(input.layout as never)}, status = ${input.status}, version = version + 1
+            where id = ${id} and tenant_id = ${tenantId} and kind = 'banner' returning id`;
+          if (!t) return null;
+          await tx`delete from rules where template_id = ${id} and tenant_id = ${tenantId}`;
+        } else {
+          const [t] = await tx<{ id: string }[]>`
+            insert into templates (tenant_id, kind, name, layout, status, sort_order)
+            values (${tenantId}, 'banner', ${input.name}, ${tx.json(input.layout as never)}, ${input.status}, 100) returning id`;
+          id = t!.id;
+        }
+        await tx`
+          insert into rules (tenant_id, template_id, senders, recipients, exceptions, applies_to, enabled, active_from, active_until)
+          values (${tenantId}, ${id}, ${tx.json(rule.senders as never)}, ${tx.json(rule.recipients as never)}, ${tx.json((rule.exceptions ?? {}) as never)},
+                  ${rule.appliesTo}, true, ${rule.activeFrom}, ${rule.activeUntil})`;
+        return id;
+      });
+    },
+    async deleteBanner(tenantId, bannerId) {
+      await db.forTenant(tenantId, (tx) => tx`
+        delete from templates t where t.id = ${bannerId} and t.tenant_id = ${tenantId} and t.kind = 'banner'
+          and not exists (select 1 from campaigns where banner_template_id = t.id)`);
+    },
   };
 }

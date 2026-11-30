@@ -54,6 +54,6 @@ export async function POST(req: Request) {
     .slice(0, 500);
   const mode = body?.mode === "reply" ? "reply" : "new";
   const result = await buildSignature(data, { tenantId: tenant.id, from, mode, recipients });
-  const signature = result.ok && result.templateId ? { html: result.html, text: result.text } : null;
+  const signature = result.ok && (result.templateId || result.bannerId) ? { html: result.html, text: result.text } : null;
   return NextResponse.json({ signature, returnDomain }, { headers: { "Cache-Control": "no-store" } });
 }

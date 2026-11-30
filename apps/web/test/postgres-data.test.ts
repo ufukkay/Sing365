@@ -81,6 +81,22 @@ describe.runIf(ADMIN_URL && APP_URL)("Postgres data layer + signature", () => {
     expect((await data.getTenant(tenantId))?.settings.pilot?.enabled).toBe(false);
   });
 
+  it("saves, updates and deletes a campaign banner with its rule", async () => {
+    const data = postgresData(db);
+    const layout = { version: 1 as const, fontStack: "Arial", colors: { text: "#000", link: "#00f" }, elements: [] };
+    const rule = { senders: { all: true }, exceptions: {}, recipients: { scope: "external" as const }, appliesTo: "new" as const, activeFrom: "2026-12-01T00:00:00.000Z", activeUntil: null };
+    const id = await data.saveBanner(tenantId, { name: "Fuar", layout, status: "draft", rule });
+    expect(id).toBeTruthy();
+    expect(await data.saveBanner(tenantId, { id: id!, name: "Fuar 2", layout, status: "published", rule: { ...rule, activeUntil: "2026-12-10T00:00:00.000Z" } })).toBe(id);
+    const t = (await data.listTemplates(tenantId)).find((x) => x.id === id);
+    expect(t).toMatchObject({ kind: "banner", name: "Fuar 2", status: "published" });
+    const rs = (await data.listRules(tenantId)).filter((r) => r.templateId === id);
+    expect(rs).toHaveLength(1);
+    expect(new Date(rs[0]!.activeUntil!).toISOString()).toBe("2026-12-10T00:00:00.000Z");
+    await data.deleteBanner(tenantId, id!);
+    expect((await data.listTemplates(tenantId)).some((x) => x.id === id)).toBe(false);
+  });
+
   it("returns nothing for another tenant", async () => {
     const other = (await upsertTenantOnConsent(db, "44444444-4444-4444-8444-444444444444", "Diğer")).id;
     const data = postgresData(db);

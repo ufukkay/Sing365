@@ -114,6 +114,16 @@ export interface TemplateApplicationUpdate extends Pick<Rule, "senders" | "recip
   version: number;
 }
 
+/** A campaign banner: a "banner" template with exactly one rule (audience, dates, which mail). */
+export interface BannerInput {
+  /** Omitted: create. */
+  id?: string;
+  name: string;
+  layout: Layout;
+  status: "draft" | "published";
+  rule: Pick<Rule, "senders" | "exceptions" | "recipients" | "appliesTo"> & { activeFrom: string | null; activeUntil: string | null };
+}
+
 export interface DataLayer {
   getTenant(tenantId: string): Promise<Tenant | null>;
   getTenantByEntraId(entraTenantId: string): Promise<Tenant | null>;
@@ -147,4 +157,7 @@ export interface DataLayer {
   /** Sets signature priorities to the given order (10, 20, 30...). Ids that are not the tenant's signatures are ignored. */
   setSignatureOrder(tenantId: string, templateIds: string[]): Promise<void>;
   deleteArchivedTemplate(tenantId: string, templateId: string, version: number): Promise<boolean>;
+  /** Creates or replaces a campaign banner and its rule. Returns its id, or null when the id is not one of the tenant's banners. */
+  saveBanner(tenantId: string, input: BannerInput): Promise<string | null>;
+  deleteBanner(tenantId: string, bannerId: string): Promise<void>;
 }
