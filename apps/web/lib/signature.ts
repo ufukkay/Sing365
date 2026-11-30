@@ -1,5 +1,5 @@
 import { layoutForMessage, render, type FieldValues } from "@sing365/render";
-import { domainOf, resolve, type Mode, type TraceEntry } from "@sing365/rules";
+import { domainOf, resolve, type Mode, type ResolveContext, type Rule, type TraceEntry } from "@sing365/rules";
 import type { DataLayer, DirectoryUser, TenantSettings } from "./data/types";
 
 /** Directory values for placeholders. Overrides (self-service, admin edits) win over synced values. */
@@ -53,6 +53,21 @@ export type SignatureResult =
       outsidePilot?: boolean;
     };
 
+export interface Resolved {
+  templateId: string | null;
+  ruleId: string | null;
+  /** The person matched no signature and got the default one. */
+  viaDefault: boolean;
+  trace: TraceEntry[];
+}
+
+/** The engine's answer, falling back to the default signature ("diğer herkes") when nothing matched. */
+export function resolveWithDefault(rules: Rule[], ctx: ResolveContext, defaultTemplateId?: string | null): Resolved {
+  const res = resolve(rules, ctx);
+  if (res.templateId) return { templateId: res.templateId, ruleId: res.ruleId, viaDefault: false, trace: res.trace };
+  return { templateId: defaultTemplateId ?? null, ruleId: null, viaDefault: Boolean(defaultTemplateId), trace: res.trace };
+}
+
 /** Whether pilot mode lets this person get signatures (always true when pilot mode is off). */
 export function inPilot(settings: TenantSettings | undefined, userId: string): boolean {
   const pilot = settings?.pilot;
@@ -69,7 +84,8 @@ export async function buildSignature(db: DataLayer, req: SignatureRequest): Prom
   const rules = await db.listRules(tenant.id);
   const templates = await db.listTemplates(tenant.id);
   const published = new Set(templates.filter((t) => t.status === "published").map((t) => t.id));
-  const res = resolve(
+  const defaultId = tenant.settings.defaultTemplateId && published.has(tenant.settings.defaultTemplateId) ? tenant.settings.defaultTemplateId : null;
+  const res = resolveWithDefault(
     rules.filter((r) => published.has(r.templateId)),
     {
       sender: {
@@ -84,6 +100,7 @@ export async function buildSignature(db: DataLayer, req: SignatureRequest): Prom
       internalDomains: tenant.domains,
       now: req.now ?? new Date(),
     },
+    defaultId,
   );
   if (!res.templateId) return { ok: true, templateId: null, version: null, html: "", text: "", missing: [], trace: res.trace };
   const template = templates.find((t) => t.id === res.templateId)!;

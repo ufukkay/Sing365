@@ -346,3 +346,15 @@ export async function saveHtmlTemplateAction(_prev: HtmlFormState, form: FormDat
   revalidatePath("/");
   redirect(`/signatures/${templateId}`);
 }
+
+/** Sets the signature for people no other signature reaches ("Diğer herkes"); empty means none. */
+export async function saveDefaultSignatureAction(form: FormData) {
+  const { tenantId } = await requirePanel();
+  const id = String(form.get("defaultTemplateId") ?? "");
+  const templates = await data.listTemplates(tenantId);
+  const ok = !id || templates.some((t) => t.id === id && t.kind === "signature" && t.status !== "archived");
+  if (ok) await data.updateTenantSettings(tenantId, { defaultTemplateId: id || null });
+  revalidatePath("/assignments");
+  revalidatePath("/");
+  redirect("/assignments");
+}

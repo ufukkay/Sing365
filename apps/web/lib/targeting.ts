@@ -1,6 +1,6 @@
-import { resolve, senderMatches, type AttrCondition, type Rule, type Sender, type SenderCondition } from "@sing365/rules";
+import { senderMatches, type AttrCondition, type Rule, type Sender, type SenderCondition } from "@sing365/rules";
 import type { DirectoryGroup, DirectoryUser } from "./data/types";
-import { fieldValues } from "./signature";
+import { fieldValues, resolveWithDefault } from "./signature";
 import { visualFields } from "./visual-signature";
 
 /**
@@ -189,14 +189,15 @@ export interface AssignmentCounts {
  * Counts per signature over the given people. "receives" resolves each person the way the relay
  * does for a new message to an external recipient, among the given (published or to-be-published) rules.
  */
-export function assignmentCounts(rules: Rule[], users: DirectoryUser[], internalDomains: string[]): Map<string, AssignmentCounts> {
+export function assignmentCounts(rules: Rule[], users: DirectoryUser[], internalDomains: string[], defaultTemplateId?: string | null): Map<string, AssignmentCounts> {
   const counts = new Map<string, AssignmentCounts>();
   for (const rule of rules) counts.set(rule.templateId, { targeted: 0, receives: 0 });
+  if (defaultTemplateId && !counts.has(defaultTemplateId)) counts.set(defaultTemplateId, { targeted: 0, receives: 0 });
   const now = new Date();
   for (const user of users) {
     const sender = senderOf(user);
     for (const rule of rules) if (rule.enabled && inAudience(rule, sender)) counts.get(rule.templateId)!.targeted++;
-    const res = resolve(rules, { sender, mode: "new", recipients: [], internalDomains, now });
+    const res = resolveWithDefault(rules, { sender, mode: "new", recipients: [], internalDomains, now }, defaultTemplateId);
     if (res.templateId) counts.get(res.templateId)!.receives++;
   }
   return counts;

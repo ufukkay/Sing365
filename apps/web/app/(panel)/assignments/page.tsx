@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { ArrowDown, ArrowUp, PenLine, Search, UserRound } from "lucide-react";
-import { conditionsMatch, resolve, type Rule, type Sender } from "@sing365/rules";
+import { conditionsMatch, type Rule, type Sender } from "@sing365/rules";
 import { Badge, Button, Card, EmptyState, PageHeader } from "@/components/ui";
 import { requirePanel } from "@/lib/context";
 import { data } from "@/lib/data";
 import type { DirectoryUser, Template } from "@/lib/data/types";
 import { assignmentCounts, describeConditions, describeTargeting, namesFrom, senderOf, toTargeting, OFFICE_KEY, type Names } from "@/lib/targeting";
-import { moveSignatureAction } from "../signatures/actions";
+import { moveSignatureAction, saveDefaultSignatureAction } from "../signatures/actions";
+import { resolveWithDefault } from "@/lib/signature";
 
 export const metadata = { title: "Atamalar" };
 
@@ -41,12 +42,13 @@ function reason(rule: Rule, sender: Sender, names: Names): string {
   return "imzanın koşullarına uyuyor";
 }
 
-function PersonCheck({ person, rules, templates, names, internalDomains }: {
+function PersonCheck({ person, rules, templates, names, internalDomains, defaultTemplateId }: {
   person: DirectoryUser;
   rules: Rule[];
   templates: Map<string, Template>;
   names: Names;
   internalDomains: string[];
+  defaultTemplateId: string | null;
 }) {
   const sender = senderOf(person);
   const outside = "dis@ornek-alici.com";
@@ -69,16 +71,17 @@ function PersonCheck({ person, rules, templates, names, internalDomains }: {
       </div>
       <ul className="divide-y divide-border">
         {cases.map((c) => {
-          const res = resolve(rules, { sender, mode: c.mode, recipients: c.recipients, internalDomains, now });
+          const res = resolveWithDefault(rules, { sender, mode: c.mode, recipients: c.recipients, internalDomains, now }, defaultTemplateId);
           const rule = rules.find((r) => r.id === res.ruleId);
           const template = res.templateId ? templates.get(res.templateId) : undefined;
+          const why = res.viaDefault ? "hiçbir imzaya uymadığı için varsayılan imza" : rule ? reason(rule, sender, names) : "";
           return (
             <li key={c.label} className="flex flex-wrap items-baseline justify-between gap-2 px-3 py-2 text-sm">
               <span className="text-text-muted">{c.label}</span>
-              {template && rule ? (
+              {template && why ? (
                 <span>
                   <span className="font-semibold">{template.name}</span>
-                  <span className="text-text-muted"> · {reason(rule, sender, names)}</span>
+                  <span className="text-text-muted"> · {why}</span>
                 </span>
               ) : (
                 <span className="text-text-muted">İmza eklenmez</span>
@@ -105,9 +108,13 @@ export default async function AssignmentsPage({ searchParams }: { searchParams: 
   const liveRules = rules.filter((r) => byTemplate.get(r.templateId)?.status === "published");
   const pilot = tenant?.settings.pilot?.enabled ? new Set(tenant.settings.pilot.userIds) : null;
   const reached = pilot ? users.filter((u) => pilot.has(u.id)) : users;
-  const counts = assignmentCounts(liveRules, reached, internalDomains);
+  const savedDefault = tenant?.settings.defaultTemplateId ?? null;
+  const liveDefault = savedDefault && byTemplate.get(savedDefault)?.status === "published" ? savedDefault : null;
+  const counts = assignmentCounts(liveRules, reached, internalDomains, liveDefault);
+  const now = new Date();
+  const unsigned = reached.filter((u) => !resolveWithDefault(liveRules, { sender: senderOf(u), mode: "new", recipients: [], internalDomains, now }, liveDefault).templateId);
   const targeted = assignmentCounts(rules.filter((r) => byTemplate.has(r.templateId)), users, internalDomains);
-  const nobody = reached.length - [...counts.values()].reduce((sum, c) => sum + c.receives, 0);
+  const nobody = unsigned.length;
 
   const q = typeof query.kisi === "string" ? query.kisi.trim() : "";
   const needle = q.toLocaleLowerCase("tr");
@@ -178,13 +185,37 @@ export default async function AssignmentsPage({ searchParams }: { searchParams: 
                   );
                 })}
               </ol>
-              <p className="mt-3 text-sm text-text-muted">
-                {nobody > 0
-                  ? `${n(nobody)} kişinin dışarıya giden yeni postalarına şu an hiçbir imza eklenmiyor.`
-                  : pilot
-                    ? `Pilottaki ${n(reached.length)} kişinin hepsine bir imza ekleniyor.`
-                    : `Dizindeki ${n(users.length)} kişinin hepsine bir imza ekleniyor.`}
-              </p>
+              <form action={saveDefaultSignatureAction} className="mt-3 flex flex-wrap items-center gap-2 rounded-md border border-dashed border-border p-3">
+                <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-surface text-xs font-semibold text-text-muted">{ordered.length + 1}</span>
+                <label htmlFor="defaultTemplateId" className="text-sm font-semibold">Diğer herkes</label>
+                <span className="text-sm text-text-muted">(yukarıdakilerin hiçbirine uymayanlar):</span>
+                <select id="defaultTemplateId" name="defaultTemplateId" defaultValue={savedDefault ?? ""} className="h-8 min-w-0 rounded-md border border-border-input bg-bg px-2 text-sm text-text">
+                  <option value="">İmza eklenmesin</option>
+                  {ordered.map((t) => <option key={t.id} value={t.id}>{t.name}{t.status === "published" ? "" : " (taslak)"}</option>)}
+                </select>
+                <Button type="submit" variant="secondary">Kaydet</Button>
+                {savedDefault && !liveDefault && <span className="w-full text-xs text-warning">Seçilen imza taslak; kullanıma alınınca geçerli olur.</span>}
+              </form>
+              {nobody > 0 ? (
+                <details className="mt-3 text-sm">
+                  <summary className="cursor-pointer text-text-muted">
+                    <span className="font-semibold text-warning">{n(nobody)} kişinin</span> dışarıya giden yeni postalarına şu an hiçbir imza eklenmiyor. Kimler?
+                  </summary>
+                  <ul className="mt-2 max-h-64 overflow-y-auto rounded-md border border-border text-xs">
+                    {unsigned.slice(0, 300).map((u) => (
+                      <li key={u.id} className="flex justify-between gap-3 border-b border-border px-3 py-1 last:border-0">
+                        <Link href={`/assignments?kisi=${encodeURIComponent(u.email)}`} className="hover:underline">{u.displayName}</Link>
+                        <span className="text-text-muted">{[u.overrides.department ?? u.department, u.email].filter(Boolean).join(" · ")}</span>
+                      </li>
+                    ))}
+                    {unsigned.length > 300 && <li className="px-3 py-1 text-text-muted">ve {n(unsigned.length - 300)} kişi daha</li>}
+                  </ul>
+                </details>
+              ) : (
+                <p className="mt-3 text-sm text-text-muted">
+                  {pilot ? `Pilottaki ${n(reached.length)} kişinin hepsine bir imza ekleniyor.` : `Dizindeki ${n(users.length)} kişinin hepsine bir imza ekleniyor.`}
+                </p>
+              )}
             </>
           )}
         </Card>
@@ -199,7 +230,7 @@ export default async function AssignmentsPage({ searchParams }: { searchParams: 
           </form>
           {q && !person && <p className="mt-3 text-sm text-text-muted">&quot;{q}&quot; ile eşleşen kişi yok.</p>}
           {person && pilot && !pilot.has(person.id) && <p className="mt-3 text-sm text-warning">{person.displayName} pilotta değil: pilot modu açıkken postalarına imza eklenmez. Aşağıda pilot kapanınca alacağı imzalar var.</p>}
-          {person && <PersonCheck person={person} rules={liveRules} templates={byTemplate} names={names} internalDomains={internalDomains} />}
+          {person && <PersonCheck person={person} rules={liveRules} templates={byTemplate} names={names} internalDomains={internalDomains} defaultTemplateId={liveDefault} />}
           {!q && <p className="mt-3 text-xs text-text-muted">Yalnızca kullanımdaki imzalar hesaba katılır.</p>}
         </Card>
       </div>

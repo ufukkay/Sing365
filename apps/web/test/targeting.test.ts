@@ -76,6 +76,15 @@ describe("targeting", () => {
     expect(counts.get("t-all")).toEqual({ targeted: 3, receives: 1 });
   });
 
+  it("gives the default signature to people no signature reaches", () => {
+    const users = [person("a", { department: "Satış" }), person("c")];
+    const sales = rule("sales", 10, { ...none, departments: ["Satış"] });
+    const counts = assignmentCounts([sales], users, ["ornekfirma.com"], "t-default");
+    expect(counts.get("t-sales")).toEqual({ targeted: 1, receives: 1 });
+    expect(counts.get("t-default")).toEqual({ targeted: 0, receives: 1 });
+    expect(assignmentCounts([sales], users, ["ornekfirma.com"]).get("t-default")).toBeUndefined();
+  });
+
   it("lists departments and offices with head counts", () => {
     const users = [person("a", { officeLocation: "İstanbul" }), person("b", { officeLocation: "İSTANBUL" }), person("c", { officeLocation: "Ankara" }), person("d")];
     expect(facet(users, (u) => u.officeLocation)).toEqual([{ value: "İstanbul", count: 2 }, { value: "Ankara", count: 1 }]);

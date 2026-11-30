@@ -25,6 +25,8 @@ export interface Tenant {
 export interface TenantSettings {
   /** Pilot mode: only these people get signatures, whatever the signatures' own audiences say. */
   pilot?: { enabled: boolean; userIds: string[] };
+  /** Signature for people no signature's audience reaches ("else"). Only used while it is published. */
+  defaultTemplateId?: string | null;
 }
 
 export interface DirectoryUser {
