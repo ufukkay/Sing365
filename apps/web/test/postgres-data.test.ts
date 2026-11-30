@@ -27,6 +27,12 @@ describe.runIf(ADMIN_URL && APP_URL)("Postgres data layer + signature", () => {
           officeLocation: null, businessPhone: "+90 1", mobilePhone: null, streetAddress: null, city: null, country: null,
           managerEntraId: null, extensionAttrs: {}, accountEnabled: true, mailboxType: "user",
         },
+        {
+          entraObjectId: "00000000-0000-4000-8000-0000000000c9", email: "bilgi@data.com.tr", aliases: [],
+          displayName: "Bilgi", givenName: null, surname: null, jobTitle: null, department: null, companyName: "Data",
+          officeLocation: null, businessPhone: null, mobilePhone: null, streetAddress: null, city: null, country: null,
+          managerEntraId: null, extensionAttrs: {}, accountEnabled: false, mailboxType: "user",
+        },
       ]);
       const [t] = await tx`insert into templates (tenant_id, kind, name, status, version, layout)
         values (${tenantId}, 'signature', 'Tam', 'published', 1,
@@ -52,7 +58,7 @@ describe.runIf(ADMIN_URL && APP_URL)("Postgres data layer + signature", () => {
     expect(await data.listUsers(tenantId, { q: "AYSE@DATA" })).toHaveLength(1);
     expect(await data.listUsers(tenantId, { q: "%" })).toEqual([]);
     expect(await data.listUsers(tenantId, { q: "nobody" })).toEqual([]);
-    expect(await data.countUsers(tenantId)).toEqual({ total: 1, enabled: 1 });
+    expect(await data.countUsers(tenantId)).toEqual({ total: 2, enabled: 1 });
     expect(await data.listPeople(tenantId)).toEqual([{ id: expect.any(String), email: "ayse@data.com.tr", displayName: "Ayşe" }]);
   });
 
@@ -70,6 +76,42 @@ describe.runIf(ADMIN_URL && APP_URL)("Postgres data layer + signature", () => {
     expect(await data.getTenantByRelayKey(first)).toBeNull();
     expect((await data.getTenantByRelayKey(second))?.id).toBe(tenantId);
     expect(await data.getTenantByRelayKey("")).toBeNull();
+  });
+
+  it("merges tenant settings and reads them back", async () => {
+    const data = postgresData(db);
+    expect((await data.getTenant(tenantId))?.settings).toEqual({});
+    await data.updateTenantSettings(tenantId, { pilot: { enabled: true, userIds: ["a"] } });
+    expect((await data.getTenant(tenantId))?.settings.pilot).toEqual({ enabled: true, userIds: ["a"] });
+    await data.updateTenantSettings(tenantId, { pilot: { enabled: false, userIds: [] } });
+    expect((await data.getTenant(tenantId))?.settings.pilot?.enabled).toBe(false);
+  });
+
+  it("saves, updates and deletes a campaign banner with its rule", async () => {
+    const data = postgresData(db);
+    const layout = { version: 1 as const, fontStack: "Arial", colors: { text: "#000", link: "#00f" }, elements: [] };
+    const rule = { senders: { all: true }, exceptions: {}, recipients: { scope: "external" as const }, appliesTo: "new" as const, activeFrom: "2026-12-01T00:00:00.000Z", activeUntil: null };
+    const id = await data.saveBanner(tenantId, { name: "Fuar", layout, status: "draft", rule });
+    expect(id).toBeTruthy();
+    expect(await data.saveBanner(tenantId, { id: id!, name: "Fuar 2", layout, status: "published", rule: { ...rule, activeUntil: "2026-12-10T00:00:00.000Z" } })).toBe(id);
+    const t = (await data.listTemplates(tenantId)).find((x) => x.id === id);
+    expect(t).toMatchObject({ kind: "banner", name: "Fuar 2", status: "published" });
+    const rs = (await data.listRules(tenantId)).filter((r) => r.templateId === id);
+    expect(rs).toHaveLength(1);
+    expect(new Date(rs[0]!.activeUntil!).toISOString()).toBe("2026-12-10T00:00:00.000Z");
+    await data.deleteBanner(tenantId, id!);
+    expect((await data.listTemplates(tenantId)).some((x) => x.id === id)).toBe(false);
+  });
+
+  it("lists sign-in-disabled accounts and counts the ones marked as shared mailboxes", async () => {
+    const data = postgresData(db);
+    const before = await data.listPeople(tenantId);
+    const disabled = await data.listDisabledPeople(tenantId);
+    expect(disabled.map((p) => p.email)).toEqual(["bilgi@data.com.tr"]);
+    await data.updateTenantSettings(tenantId, { sharedMailboxIds: [disabled[0]!.id] });
+    expect((await data.listPeople(tenantId)).length).toBe(before.length + 1);
+    expect((await data.listUsers(tenantId)).some((u) => u.id === disabled[0]!.id)).toBe(true);
+    await data.updateTenantSettings(tenantId, { sharedMailboxIds: [] });
   });
 
   it("returns nothing for another tenant", async () => {
@@ -123,9 +165,9 @@ describe.runIf(ADMIN_URL && APP_URL)("Postgres data layer + signature", () => {
     const html = `<p><b>{{given_name}} {{surname|upper}}</b>{{#job_title}} | {{job_title}}{{/job_title}}</p>
       <p>{{street_address}} {{postal_code}} {{city}} / {{state}}</p>
       <p>T: {{business_phone}}{{#mobile_phone}} | M: {{mobile_phone}}{{/mobile_phone}}</p>`;
-    expect(htmlProblems("Talay", html)).toEqual([]);
+    expect(htmlProblems("Örnek", html)).toEqual([]);
     const id = await data.createTemplateWithRule(tid, {
-      name: "Talay", kind: "signature", status: "published", layout: htmlLayout(html), priority: 50,
+      name: "Örnek", kind: "signature", status: "published", layout: htmlLayout(html), priority: 50,
       rule: { senders: { all: true }, recipients: { scope: "any" }, appliesTo: "both" },
     });
 
@@ -136,9 +178,9 @@ describe.runIf(ADMIN_URL && APP_URL)("Postgres data layer + signature", () => {
     expect(r.ok && r.html).not.toContain("M:");
     expect(r.ok && r.html).not.toContain(" | ");
 
-    await data.updateTemplate(tid, id, { name: "Talay 2", layout: htmlLayout("<p>{{email}}</p>") });
+    await data.updateTemplate(tid, id, { name: "Örnek 2", layout: htmlLayout("<p>{{email}}</p>") });
     const t = await data.getTemplate(tid, id);
-    expect(t && { name: t.name, version: t.version, html: htmlOf(t) }).toEqual({ name: "Talay 2", version: 2, html: "<p>{{email}}</p>" });
+    expect(t && { name: t.name, version: t.version, html: htmlOf(t) }).toEqual({ name: "Örnek 2", version: 2, html: "<p>{{email}}</p>" });
     expect(await data.getTemplate(tenantId, id)).toBeNull();
   });
 });

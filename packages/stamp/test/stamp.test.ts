@@ -5,8 +5,8 @@ import { describe, expect, it } from "vitest";
 import { inspectMessage, insertHtmlSignature, insertTextSignature, stampMessage, type Signature } from "../src/index";
 
 const SIG: Signature = {
-  html: '<table data-sigwide="1"><tr><td><b>Ufuk KAYA</b> | Kıdemli Uzman</td></tr></table>',
-  text: "Ufuk KAYA\nKıdemli Uzman",
+  html: '<table data-sigwide="1"><tr><td><b>Ayşe YILMAZ</b> | Kıdemli Uzman</td></tr></table>',
+  text: "Ayşe YILMAZ\nKıdemli Uzman",
 };
 const sign = async () => SIG;
 
@@ -39,7 +39,7 @@ function alternative(headers: string[], text: string, html: string): Buffer {
   );
 }
 
-const FROM = ["From: Ufuk KAYA <Ufuk.Kaya@talay.com>", "To: musteri@baskafirma.com", "Date: Fri, 27 Nov 2026 20:00:00 +0300"];
+const FROM = ["From: Ayşe YILMAZ <Ayse.Yilmaz@ornekfirma.com>", "To: musteri@baskafirma.com", "Date: Fri, 27 Nov 2026 20:00:00 +0300"];
 
 describe("HTML placement", () => {
   it("goes before </body> in a new message", () => {
@@ -116,20 +116,20 @@ describe("stampMessage", () => {
       seen.push(info);
       return SIG;
     });
-    expect(seen).toEqual([{ from: "ufuk.kaya@talay.com", mode: "new", subject: "Teklif", key: "secret-key", skip: null }]);
+    expect(seen).toEqual([{ from: "ayse.yilmaz@ornekfirma.com", mode: "new", subject: "Teklif", key: "secret-key", skip: null }]);
     expect(r.status).toBe("signed");
     const m = await simpleParser(r.raw);
     expect(m.headers.get("x-sigwide-signed")).toBe("1");
     expect(m.headers.has("x-sigwide-key")).toBe(false);
     expect(m.html).toContain("Teklif ektedir.</div><div class=\"sigwide-signature\"");
     expect(m.html).toContain("Kıdemli Uzman");
-    expect(m.text).toBe("Merhaba,\nTeklif ektedir.\n\nUfuk KAYA\nKıdemli Uzman\n");
+    expect(m.text).toBe("Merhaba,\nTeklif ektedir.\n\nAyşe YILMAZ\nKıdemli Uzman\n");
     expect(m.subject).toBe("Teklif");
   });
 
   it("treats Turkish 'YNT:' subjects and In-Reply-To as replies and signs above the quote", async () => {
     const raw = alternative(
-      [...FROM, "Subject: =?utf-8?Q?YNT:_Fiyat_g=C3=BCncellemesi?=", "In-Reply-To: <abc@talay.com>"],
+      [...FROM, "Subject: =?utf-8?Q?YNT:_Fiyat_g=C3=BCncellemesi?=", "In-Reply-To: <abc@ornekfirma.com>"],
       "Tamam.\r\n\r\n________________________________\r\nKimden: Ali\r\n\r\neski\r\n",
       '<html><body><div>Tamam.</div><div id="appendonsend"></div><hr tabindex="-1"><div id="divRplyFwdMsg"><b>Kimden:</b> Ali</div><div>eski</div></body></html>',
     );
@@ -138,7 +138,7 @@ describe("stampMessage", () => {
     expect(info.subject).toBe("YNT: Fiyat güncellemesi");
     const m = await simpleParser((await stampMessage(raw, sign)).raw);
     expect(String(m.html).indexOf("sigwide-signature")).toBeLessThan(String(m.html).indexOf("appendonsend"));
-    expect(m.text).toContain("Tamam.\n\nUfuk KAYA\nKıdemli Uzman\n\n____");
+    expect(m.text).toContain("Tamam.\n\nAyşe YILMAZ\nKıdemli Uzman\n\n____");
   });
 
   it("reads a base64 windows-1254 body from classic Outlook and writes UTF-8 back", async () => {
@@ -166,7 +166,7 @@ describe("stampMessage", () => {
     expect(r.status === "signed" && r.placement).toBe("replaced-mobile-signature");
     const m = await simpleParser(r.raw);
     expect(m.html).not.toContain("Outlook for iOS");
-    expect(m.text).toBe("Selam\n\nUfuk KAYA\nKıdemli Uzman\n");
+    expect(m.text).toBe("Selam\n\nAyşe YILMAZ\nKıdemli Uzman\n");
   });
 
   it("turns a plain-text-only message into text plus HTML so the HTML signature shows", async () => {
@@ -174,7 +174,7 @@ describe("stampMessage", () => {
     const r = await stampMessage(raw, sign);
     expect(r.status === "signed" && r.placement).toBe("converted-to-html");
     const m = await simpleParser(r.raw);
-    expect(m.text).toBe("Kisa not.\n<b>degil</b>\n\nUfuk KAYA\nKıdemli Uzman\n");
+    expect(m.text).toBe("Kisa not.\n<b>degil</b>\n\nAyşe YILMAZ\nKıdemli Uzman\n");
     expect(m.html).toContain("Kisa not.<br>\n&lt;b&gt;degil&lt;/b&gt;</div>");
     expect(m.html).toContain('<div class="sigwide-signature" style="margin:12px 0"><table data-sigwide="1">');
     expect(m.headers.get("x-sigwide-signed")).toBe("1");
@@ -187,7 +187,7 @@ describe("stampMessage", () => {
     expect(r.status === "signed" && r.placement).toBe("text-only");
     const m = await simpleParser(r.raw);
     expect(m.html).toBe(false);
-    expect(m.text).toBe("Kisa not.\n\nUfuk KAYA\nKıdemli Uzman\n");
+    expect(m.text).toBe("Kisa not.\n\nAyşe YILMAZ\nKıdemli Uzman\n");
   });
 
   it("replaces iPhone Mail's own line in a flowed plain-text mail from a phone", async () => {
@@ -199,7 +199,7 @@ describe("stampMessage", () => {
     const r = await stampMessage(raw, sign);
     expect(r.status === "signed" && r.placement).toBe("converted-to-html");
     const m = await simpleParser(r.raw);
-    expect(m.text).toBe("Merhaba, yarinki toplantiyi bir saat erteleyebilir miyiz? Trafik cok yogun.\n\nUfuk KAYA\nKıdemli Uzman\n");
+    expect(m.text).toBe("Merhaba, yarinki toplantiyi bir saat erteleyebilir miyiz? Trafik cok yogun.\n\nAyşe YILMAZ\nKıdemli Uzman\n");
     expect(m.html).not.toContain("gönderildi");
     expect(m.html).toContain("Trafik cok yogun.</div>");
   });
@@ -211,7 +211,7 @@ describe("stampMessage", () => {
     );
     const r = await stampMessage(raw, sign);
     const m = await simpleParser(r.raw);
-    expect(m.text).toBe("Tamam.\n\nUfuk KAYA\nKıdemli Uzman\n\nOn Fri, 27 Nov 2026 at 20:00, Ali <ali@x.com> wrote:\n> Teklif ektedir.\n");
+    expect(m.text).toBe("Tamam.\n\nAyşe YILMAZ\nKıdemli Uzman\n\nOn Fri, 27 Nov 2026 at 20:00, Ali <ali@x.com> wrote:\n> Teklif ektedir.\n");
     const html = String(m.html);
     expect(html.indexOf("Tamam.")).toBeLessThan(html.indexOf("sigwide-signature"));
     expect(html.indexOf("sigwide-signature")).toBeLessThan(html.indexOf("&gt; Teklif ektedir."));
@@ -238,7 +238,7 @@ describe("stampMessage", () => {
     );
     const r = await stampMessage(raw, sign);
     const m = await simpleParser(r.raw);
-    expect(m.text).toBe("Fatura ektedir.\n\nUfuk KAYA\nKıdemli Uzman\n");
+    expect(m.text).toBe("Fatura ektedir.\n\nAyşe YILMAZ\nKıdemli Uzman\n");
     expect(m.html).toContain("Fatura ektedir.</div>");
     expect(m.html).toContain("sigwide-signature");
     const att = m.attachments.find((a) => a.filename === "fatura.pdf");

@@ -4,6 +4,11 @@ export const env = {
   publicUrl: (process.env.SING365_PUBLIC_URL ?? "http://localhost:3000").replace(/\/$/, ""),
   entraClientId: process.env.ENTRA_CLIENT_ID ?? "",
   entraClientSecret: process.env.ENTRA_CLIENT_SECRET ?? "",
+  /** PEM certificate and PKCS#8 private key Sigwide signs Entra token requests with (preferred over the secret). */
+  entraCertFile: process.env.ENTRA_CERT_FILE ?? "",
+  entraKeyFile: process.env.ENTRA_KEY_FILE ?? "",
+  /** The certificate to offer for upload even before signing in with it is switched on. */
+  entraPublicCertFile: process.env.ENTRA_CERT_FILE || process.env.ENTRA_PUBLIC_CERT_FILE || "",
   /** api://... Application ID URI used by the add-in's SSO token (optional until "Expose an API" is set). */
   entraApiAudience: process.env.ENTRA_API_AUDIENCE ?? "",
   sessionSecret: process.env.SESSION_SECRET ?? "",
@@ -19,12 +24,14 @@ export const env = {
 export function missingEntraSettings(): string[] {
   const missing: string[] = [];
   if (!env.entraClientId) missing.push("ENTRA_CLIENT_ID");
-  if (!env.entraClientSecret) missing.push("ENTRA_CLIENT_SECRET");
+  if (!hasEntraCredential()) missing.push("ENTRA_CERT_FILE + ENTRA_KEY_FILE (ya da ENTRA_CLIENT_SECRET)");
   if (!env.sessionSecret) missing.push("SESSION_SECRET");
   else if (env.sessionSecret.length < 32) missing.push("SESSION_SECRET (en az 32 karakter olmalı)");
   return missing;
 }
 
-export const entraConfigured = () => Boolean(env.entraClientId && env.entraClientSecret && env.sessionSecret.length >= 32);
+/** A certificate (both files) or a client secret is set. */
+export const hasEntraCredential = () => Boolean((env.entraCertFile && env.entraKeyFile) || env.entraClientSecret);
+export const entraConfigured = () => Boolean(env.entraClientId && hasEntraCredential() && env.sessionSecret.length >= 32);
 export const dbConfigured = () => Boolean(env.databaseUrl);
 export const authority = "https://login.microsoftonline.com";

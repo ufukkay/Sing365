@@ -62,7 +62,7 @@ async function startRelay(cfg: RelayConfig): Promise<number> {
 function mail(extraHeaders: string[], body = "Merhaba,\r\nTeklif ektedir.\r\n"): Buffer {
   return Buffer.from(
     [
-      "From: Ufuk KAYA <ufuk.kaya@talay.com>",
+      "From: Ayşe YILMAZ <ayse.yilmaz@ornekfirma.com>",
       "To: musteri@baskafirma.com",
       "Subject: Teklif",
       "MIME-Version: 1.0",
@@ -77,7 +77,7 @@ function mail(extraHeaders: string[], body = "Merhaba,\r\nTeklif ektedir.\r\n"):
 async function send(port: number, raw: Buffer) {
   const t = nodemailer.createTransport({ host: "127.0.0.1", port, secure: false, ignoreTLS: true });
   try {
-    return await t.sendMail({ envelope: { from: "ufuk.kaya@talay.com", to: ["musteri@baskafirma.com", "ali@talay.com"] }, raw });
+    return await t.sendMail({ envelope: { from: "ayse.yilmaz@ornekfirma.com", to: ["musteri@baskafirma.com", "ali@ornekfirma.com"] }, raw });
   } finally {
     t.close();
   }
@@ -92,8 +92,8 @@ beforeAll(async () => {
     apiCalls.push({ auth: (init?.headers as Record<string, string>).authorization, ...body });
     if (body.key !== "good-key") return Response.json({ error: "bad_key" }, { status: 403 });
     return Response.json({
-      signature: body.skip ? null : { html: "<b>Ufuk KAYA</b>", text: "Ufuk KAYA\nKıdemli Uzman" },
-      returnDomain: "talay.com",
+      signature: body.skip ? null : { html: "<b>Ayşe YILMAZ</b>", text: "Ayşe YILMAZ\nKıdemli Uzman" },
+      returnDomain: "ornekfirma.com",
     });
   }) as typeof fetch;
 });
@@ -121,21 +121,21 @@ describe("relay", () => {
       {
         auth: "Bearer relay-secret",
         key: "good-key",
-        from: "ufuk.kaya@talay.com",
-        recipients: ["musteri@baskafirma.com", "ali@talay.com"],
+        from: "ayse.yilmaz@ornekfirma.com",
+        recipients: ["musteri@baskafirma.com", "ali@ornekfirma.com"],
         mode: "new",
         skip: false,
       },
     ]);
     expect(received).toHaveLength(1);
-    expect(received[0]!.from).toBe("ufuk.kaya@talay.com");
-    expect(received[0]!.to).toEqual(["musteri@baskafirma.com", "ali@talay.com"]);
+    expect(received[0]!.from).toBe("ayse.yilmaz@ornekfirma.com");
+    expect(received[0]!.to).toEqual(["musteri@baskafirma.com", "ali@ornekfirma.com"]);
     const m = await simpleParser(received[0]!.raw);
-    expect(m.text).toBe("Merhaba,\nTeklif ektedir.\n\nUfuk KAYA\nKıdemli Uzman\n");
+    expect(m.text).toBe("Merhaba,\nTeklif ektedir.\n\nAyşe YILMAZ\nKıdemli Uzman\n");
     expect(m.headers.get("x-sigwide-signed")).toBe("1");
     expect(m.headers.has("x-sigwide-key")).toBe(false);
     expect(logs).toEqual([expect.objectContaining({ status: "signed", placement: "converted-to-html", mode: "new" })]);
-    expect(m.html).toContain("<b>Ufuk KAYA</b>");
+    expect(m.html).toContain("<b>Ayşe YILMAZ</b>");
     // No addresses in the log.
     expect(JSON.stringify(logs)).not.toMatch(/@/);
   });
@@ -162,7 +162,7 @@ describe("relay", () => {
     const port = await startRelay(config());
     const raw = Buffer.from(
       [
-        "From: ufuk.kaya@talay.com",
+        "From: ayse.yilmaz@ornekfirma.com",
         "Subject: Toplanti",
         "MIME-Version: 1.0",
         "X-Sigwide-Key: good-key",

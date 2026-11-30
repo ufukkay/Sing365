@@ -13,3 +13,6 @@ test-results/
 
 # deploy/install.sh output on the server
 deploy/install.log
+
+# Sigwide Entra certificate made by deploy/install.sh (private key)
+deploy/entra/

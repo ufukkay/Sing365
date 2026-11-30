@@ -4,7 +4,9 @@
 # Running it again pulls the latest code and restarts what changed. Settings live in /opt/sigwide/deploy/.env.
 # The first run asks for the settings; SIGWIDE_HOST, SIGWIDE_RELAY_HOST, SIGWIDE_SITE_HOST (the public page,
 # default: the panel's parent domain) and ENTRA_CLIENT_ID can be given as
-# environment variables instead. The Entra client secret is always typed at the prompt, never on the command line.
+# environment variables instead. Sigwide signs in to Entra with a certificate made on this server (deploy/entra/);
+# its private key never leaves the server. Upload deploy/entra/cert.pem (also served at
+# https://<panel>/api/entra/certificate) to the app registration under Certificates & secrets.
 # All host names (and www.<site>) need DNS A records pointing at this server (for the HTTPS certificates).
 set -euo pipefail
 
@@ -40,10 +42,6 @@ if [ ! -f .env ]; then
   [ -n "$relay_host" ] || read -rp "Posta rölesinin adresi (örn. relay.alanadi.com): " relay_host </dev/tty
   [ -n "$client_id" ] || read -rp "Entra uygulama (client) kimliği: " client_id </dev/tty
   site_host="${SIGWIDE_SITE_HOST:-${host#*.}}"
-  read -rsp "Entra istemci gizli anahtarı (sağ tık > Yapıştır; ekranda görünmez, bitince Enter): " client_secret </dev/tty
-  echo
-  # A web terminal can slip control characters into a paste (Ctrl+V); Entra secrets use only these characters.
-  client_secret="$(printf %s "$client_secret" | tr -cd 'A-Za-z0-9._~-')"
   gen() { openssl rand -hex 32; }
   umask 077
   cat > .env <<ENV
@@ -51,7 +49,8 @@ SIGWIDE_HOST='$host'
 SIGWIDE_RELAY_HOST='$relay_host'
 SIGWIDE_SITE_HOST='$site_host'
 ENTRA_CLIENT_ID='$client_id'
-ENTRA_CLIENT_SECRET='$client_secret'
+ENTRA_CERT_FILE='/run/sigwide-entra/cert.pem'
+ENTRA_KEY_FILE='/run/sigwide-entra/key.pem'
 POSTGRES_PASSWORD='$(gen)'
 DB_APP_PASSWORD='$(gen)'
 SESSION_SECRET='$(gen)'
@@ -65,6 +64,15 @@ fi
 if ! grep -q '^SIGWIDE_SITE_HOST=' .env; then
   h="$(grep '^SIGWIDE_HOST=' .env | cut -d"'" -f2)"
   echo "SIGWIDE_SITE_HOST='${SIGWIDE_SITE_HOST:-${h#*.}}'" >> .env
+fi
+
+# Sigwide's Entra certificate (2 years). Readable only by the panel's user inside the container (uid 1000).
+if [ ! -f entra/key.pem ]; then
+  say "Entra sertifikası oluşturuluyor..."
+  mkdir -p entra
+  (umask 077; openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 730 -subj "/CN=Sigwide" \
+    -keyout entra/key.pem -out entra/cert.pem 2>/dev/null)
+  chown 1000:1000 entra/key.pem; chmod 400 entra/key.pem; chmod 644 entra/cert.pem
 fi
 
 # Ports Sigwide needs: web (80, 443) and mail from Exchange Online (25).

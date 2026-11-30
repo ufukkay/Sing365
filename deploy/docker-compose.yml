@@ -51,11 +51,18 @@ services:
       DATABASE_URL: postgresql://sing365_app:${DB_APP_PASSWORD}@postgres:5432/sing365
       SING365_PUBLIC_URL: https://${SIGWIDE_HOST}
       ENTRA_CLIENT_ID: ${ENTRA_CLIENT_ID}
-      ENTRA_CLIENT_SECRET: ${ENTRA_CLIENT_SECRET}
+      # Signing in with the certificate is switched on in .env (ENTRA_CERT_FILE/ENTRA_KEY_FILE, set by install.sh
+      # on new installs) once it is uploaded to the app registration; the secret is the fallback for older installs.
+      ENTRA_CERT_FILE: ${ENTRA_CERT_FILE:-}
+      ENTRA_KEY_FILE: ${ENTRA_KEY_FILE:-}
+      ENTRA_PUBLIC_CERT_FILE: /run/sigwide-entra/cert.pem
+      ENTRA_CLIENT_SECRET: ${ENTRA_CLIENT_SECRET:-}
       SESSION_SECRET: ${SESSION_SECRET}
       CRON_SECRET: ${CRON_SECRET}
       RELAY_SECRET: ${RELAY_SECRET}
       SIGWIDE_RELAY_HOST: ${SIGWIDE_RELAY_HOST}
+    volumes:
+      - ./entra:/run/sigwide-entra:ro
     logging: *logging
 
   relay:
