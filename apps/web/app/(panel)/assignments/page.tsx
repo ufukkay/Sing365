@@ -9,6 +9,7 @@ import type { DirectoryUser, Template } from "@/lib/data/types";
 import { assignmentCounts, describeConditions, describeTargeting, namesFrom, senderOf, toTargeting, OFFICE_KEY, type Names } from "@/lib/targeting";
 import { moveSignatureAction, saveDefaultSignatureAction } from "../signatures/actions";
 import { fieldValues, resolveWithDefault } from "@/lib/signature";
+import { visualFields } from "@/lib/visual-signature";
 
 export const metadata = { title: "Atamalar" };
 
@@ -134,6 +135,20 @@ export default async function AssignmentsPage({ searchParams }: { searchParams: 
   const targeted = assignmentCounts(rules.filter((r) => byTemplate.has(r.templateId)), users, internalDomains);
   const nobody = unsigned.length;
 
+  // Missing data: fields a person's own signature uses that are empty for them (new mail to an outside address).
+  const fieldLabel = new Map(visualFields.map((f) => [f.key, f.label]));
+  const missing = new Map<string, DirectoryUser[]>();
+  for (const u of reached) {
+    const res = resolveWithDefault(liveRules, { sender: senderOf(u), mode: "new", recipients: [], internalDomains, now }, liveDefault);
+    const t = res.templateId ? byTemplate.get(res.templateId) : undefined;
+    if (!t) continue;
+    for (const key of render(layoutForMessage(t.layout, { reply: false, external: true }), fieldValues(u)).missing) {
+      if (!fieldLabel.has(key)) continue;
+      missing.set(key, [...(missing.get(key) ?? []), u]);
+    }
+  }
+  const missingRows = [...missing.entries()].sort((a, b) => b[1].length - a[1].length);
+
   const q = typeof query.kisi === "string" ? query.kisi.trim() : "";
   const recipient = typeof query.alici === "string" ? query.alici.trim().toLowerCase() : "";
   const custom = EMAIL.test(recipient) ? { recipient, mode: query.tur === "reply" ? "reply" as const : "new" as const } : undefined;
@@ -242,7 +257,28 @@ export default async function AssignmentsPage({ searchParams }: { searchParams: 
             </>
           )}
         </Card>
-        <Card title="Bir kişi hangi imzayı alıyor?" className="xl:sticky xl:top-4">
+        {missingRows.length > 0 && (
+          <Card title="Eksik bilgiler" className="xl:col-start-1">
+            <p className="mb-2 text-sm text-text-muted">
+              Bu kişilerin imzasında kullanılan bir bilgi Microsoft 365&apos;te boş; imzada o satır görünmez. Bilgileri Microsoft 365 yönetim merkezinde
+              (Kullanıcılar › kişi › İletişim bilgileri) doldurun, bir sonraki eşitlemede imzaya gelir.
+            </p>
+            <ul className="divide-y divide-border rounded-md border border-border text-sm">
+              {missingRows.map(([key, people]) => (
+                <li key={key}>
+                  <details className="px-3 py-2">
+                    <summary className="cursor-pointer"><span className="font-semibold">{fieldLabel.get(key)}</span> <span className="text-text-muted">· {n(people.length)} kişide boş</span></summary>
+                    <ul className="mt-1 max-h-48 overflow-y-auto text-xs">
+                      {people.slice(0, 300).map((u) => <li key={u.id} className="flex justify-between gap-3 py-0.5"><span>{u.displayName}</span><span className="text-text-muted">{u.email}</span></li>)}
+                      {people.length > 300 && <li className="py-0.5 text-text-muted">ve {n(people.length - 300)} kişi daha</li>}
+                    </ul>
+                  </details>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
+        <Card title="Bir kişi hangi imzayı alıyor?" className="xl:sticky xl:top-4 xl:col-start-2 xl:row-span-2 xl:row-start-1">
           <form method="get" role="search" className="grid gap-2">
             <div className="flex gap-2">
               <label htmlFor="kisi" className="sr-only">Kişi ara</label>

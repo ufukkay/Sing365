@@ -80,7 +80,7 @@ export async function buildSignature(db: DataLayer, req: SignatureRequest): Prom
   const tenant = await db.getTenant(req.tenantId);
   if (!tenant) return { ok: false, reason: "tenant_not_found", trace: [] };
   const user = await db.findUserByEmail(tenant.id, req.from);
-  if (!user || !user.accountEnabled) return { ok: false, reason: "unknown_sender", trace: [] };
+  if (!user || (!user.accountEnabled && !tenant.settings.sharedMailboxIds?.includes(user.id))) return { ok: false, reason: "unknown_sender", trace: [] };
   if (!inPilot(tenant.settings, user.id)) return { ok: true, templateId: null, version: null, html: "", text: "", missing: [], trace: [], outsidePilot: true };
 
   const rules = await db.listRules(tenant.id);

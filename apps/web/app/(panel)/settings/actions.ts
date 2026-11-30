@@ -32,3 +32,14 @@ export async function savePilotAction(form: FormData) {
   revalidatePath("/");
   redirect("/settings?pilot=saved#pilot");
 }
+
+/** Marks which sign-in-disabled accounts are shared mailboxes, so they get signatures like everyone else. */
+export async function saveSharedMailboxesAction(form: FormData) {
+  const { tenantId } = await requirePanel();
+  const disabled = new Set((await data.listDisabledPeople(tenantId)).map((p) => p.id));
+  const ids = [...new Set(form.getAll("sharedMailboxes").filter((v): v is string => typeof v === "string" && disabled.has(v)))].slice(0, 1000);
+  await data.updateTenantSettings(tenantId, { sharedMailboxIds: ids });
+  revalidatePath("/settings");
+  revalidatePath("/assignments");
+  redirect("/settings?shared=saved#shared");
+}

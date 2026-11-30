@@ -27,6 +27,8 @@ export interface TenantSettings {
   pilot?: { enabled: boolean; userIds: string[] };
   /** Signature for people no signature's audience reaches ("else"). Only used while it is published. */
   defaultTemplateId?: string | null;
+  /** Disabled accounts that are shared mailboxes: treated like everyone else (pickers, counts, signatures). */
+  sharedMailboxIds?: string[];
 }
 
 export interface DirectoryUser {
@@ -141,6 +143,8 @@ export interface DataLayer {
   countUsers(tenantId: string): Promise<{ total: number; enabled: number }>;
   /** Name and address of every enabled person (up to 5,000), for pickers. */
   listPeople(tenantId: string): Promise<PersonRef[]>;
+  /** Accounts with sign-in turned off (shared mailboxes are among them), for marking shared mailboxes. */
+  listDisabledPeople(tenantId: string): Promise<PersonRef[]>;
   getUser(tenantId: string, userId: string): Promise<DirectoryUser | null>;
   /** Matches the primary address or any alias, case-insensitively. */
   findUserByEmail(tenantId: string, email: string): Promise<DirectoryUser | null>;

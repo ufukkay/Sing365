@@ -74,4 +74,17 @@ describe("buildSignature on seed data", () => {
       await seedData.deleteBanner(SEED_TENANT_ID, id!);
     }
   });
+
+  it("signs a sign-in-disabled account only once it is marked as a shared mailbox", async () => {
+    const send = () => buildSignature(seedData, { ...base, from: "bilgi@example.com", mode: "new", recipients: ["client@other.com"] });
+    expect((await send()).ok).toBe(false);
+    try {
+      await seedData.updateTenantSettings(SEED_TENANT_ID, { sharedMailboxIds: ["u-4"] });
+      const r = await send();
+      expect(r.ok && r.templateId).toBeTruthy();
+      expect((await seedData.listPeople(SEED_TENANT_ID)).some((p) => p.id === "u-4")).toBe(true);
+    } finally {
+      await seedData.updateTenantSettings(SEED_TENANT_ID, { sharedMailboxIds: [] });
+    }
+  });
 });

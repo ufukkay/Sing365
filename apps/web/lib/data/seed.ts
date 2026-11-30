@@ -90,6 +90,19 @@ const users: DirectoryUser[] = [
     accountEnabled: true,
     lastSyncedAt: synced,
   },
+  {
+    // A shared mailbox: Entra keeps its sign-in turned off.
+    id: "u-4",
+    email: "bilgi@example.com",
+    aliases: [],
+    displayName: "Bilgi (paylaşılan kutu)",
+    companyName: "Örnek Şirket A.Ş.",
+    groupIds: [],
+    customAttrs: {},
+    overrides: {},
+    accountEnabled: false,
+    lastSyncedAt: synced,
+  },
 ];
 
 const fontStack = "Arial, Helvetica, sans-serif";
@@ -156,6 +169,8 @@ const relayHashes = new Map<string, string>();
 
 const byTenant = <T,>(tenantId: string, rows: T[]): T[] => (tenantId === SEED_TENANT_ID ? rows : []);
 
+const active = (u: DirectoryUser) => u.accountEnabled || Boolean(tenant.settings.sharedMailboxIds?.includes(u.id));
+
 export const seedData: DataLayer = {
   async getTenant(id) {
     return id === tenant.id ? { ...tenant, relayKeySet: relayHashes.has(tenant.id) } : null;
@@ -169,6 +184,9 @@ export const seedData: DataLayer = {
   async updateTenantSettings(tenantId, patch) {
     if (tenantId === tenant.id) tenant.settings = { ...tenant.settings, ...patch };
   },
+  async listDisabledPeople(tenantId) {
+    return byTenant(tenantId, users).filter((u) => !u.accountEnabled).map((u) => ({ id: u.id, email: u.email, displayName: u.displayName }));
+  },
   async createRelayKey(tenantId) {
     const key = newRelayKey();
     relayHashes.set(tenantId, relayKeyHash(key));
@@ -177,7 +195,7 @@ export const seedData: DataLayer = {
   async listUsers(tenantId, opts = {}) {
     const q = opts.q?.trim().toLocaleLowerCase("tr-TR");
     const rows = byTenant(tenantId, users).filter(
-      (u) => u.accountEnabled && (!q || u.displayName.toLocaleLowerCase("tr-TR").includes(q) || u.email.includes(q)),
+      (u) => active(u) && (!q || u.displayName.toLocaleLowerCase("tr-TR").includes(q) || u.email.includes(q)),
     );
     return rows.slice(0, opts.limit ?? 500);
   },
@@ -187,7 +205,7 @@ export const seedData: DataLayer = {
   },
   async listPeople(tenantId) {
     return byTenant(tenantId, users)
-      .filter((u) => u.accountEnabled)
+      .filter(active)
       .map((u) => ({ id: u.id, email: u.email, displayName: u.displayName }));
   },
   async getUser(tenantId, userId) {

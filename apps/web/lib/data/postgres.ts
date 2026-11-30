@@ -66,6 +66,10 @@ const toUser = (r: UserRow): DirectoryUser => ({
   lastSyncedAt: r.last_synced_at ? r.last_synced_at.toISOString() : null,
 });
 
+/** Signed-in accounts, plus the disabled ones the tenant marked as shared mailboxes (info@, satis@...). */
+const ACTIVE = `(u.account_enabled or u.id::text in (
+  select jsonb_array_elements_text(coalesce(t.settings->'sharedMailboxIds', '[]'::jsonb)) from tenants t where t.id = u.tenant_id))`;
+
 const USER_SELECT = `
   u.id, u.email, u.aliases, u.display_name, u.given_name, u.surname, u.job_title, u.department, u.company_name,
   u.office_location, u.business_phone, u.mobile_phone, u.street_address, u.city, u.state, u.postal_code, u.country,
@@ -123,7 +127,7 @@ export function postgresData(db: Db): DataLayer {
       const q = opts.q?.trim() ? `%${opts.q.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
       const rows = await db.forTenant(tenantId, (tx) =>
         tx.unsafe<UserRow[]>(
-          `select ${USER_SELECT} from directory_users u where u.deleted_at is null and u.account_enabled
+          `select ${USER_SELECT} from directory_users u where u.deleted_at is null and ${ACTIVE}
            and ($1::text is null or u.display_name ilike $1 or u.email::text ilike $1)
            order by u.display_name limit $2`,
           [q, limit],
@@ -141,9 +145,17 @@ export function postgresData(db: Db): DataLayer {
     },
     async listPeople(tenantId) {
       const rows = await db.forTenant(tenantId, (tx) =>
+        tx.unsafe<{ id: string; email: string; display_name: string }[]>(
+          `select u.id, u.email, u.display_name from directory_users u
+           where u.deleted_at is null and ${ACTIVE} order by u.display_name limit 5000`),
+      );
+      return rows.map((r) => ({ id: r.id, email: r.email, displayName: r.display_name }));
+    },
+    async listDisabledPeople(tenantId) {
+      const rows = await db.forTenant(tenantId, (tx) =>
         tx<{ id: string; email: string; display_name: string }[]>`
           select id, email, display_name from directory_users
-          where deleted_at is null and account_enabled order by display_name limit 5000`,
+          where deleted_at is null and not account_enabled order by display_name limit 5000`,
       );
       return rows.map((r) => ({ id: r.id, email: r.email, displayName: r.display_name }));
     },
