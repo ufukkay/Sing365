@@ -1,5 +1,6 @@
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
 import { authority } from "./env";
+import { clientAuth, type AppCredentials } from "@sing365/graph";
 
 /**
  * Entra ID (Microsoft identity platform v2) helpers for a multi-tenant app.
@@ -70,18 +71,18 @@ export function adminConsentUrl(p: { clientId: string; tid: string; redirectUri:
 }
 
 export async function exchangeCode(p: {
-  clientId: string;
-  clientSecret: string;
+  credentials: AppCredentials;
   code: string;
   redirectUri: string;
   codeVerifier: string;
 }): Promise<{ id_token: string }> {
-  const res = await fetch(`${authority}/organizations/oauth2/v2.0/token`, {
+  const tokenUrl = `${authority}/organizations/oauth2/v2.0/token`;
+  const res = await fetch(tokenUrl, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
-      client_id: p.clientId,
-      client_secret: p.clientSecret,
+      client_id: p.credentials.clientId,
+      ...(await clientAuth(p.credentials, tokenUrl)),
       grant_type: "authorization_code",
       code: p.code,
       redirect_uri: p.redirectUri,

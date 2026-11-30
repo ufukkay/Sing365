@@ -13,7 +13,7 @@ Everything runs with Docker Compose on a single Linux server (tested on Ubuntu 2
 ## First install
 
 1. Point DNS A records at the server: the panel (e.g. `app.example.com`), the relay (e.g. `relay.example.com`), and the public page (`example.com` and `www.example.com`; the page's host defaults to the panel's parent domain, override with `SIGWIDE_SITE_HOST`).
-2. In the Entra app registration, add the redirect URIs `https://<panel>/api/auth/callback/microsoft-entra-id` and `https://<panel>/api/consent/callback`, and create a client secret.
+2. In the Entra app registration, add the redirect URIs `https://<panel>/api/auth/callback/microsoft-entra-id` and `https://<panel>/api/consent/callback`. No client secret is needed.
 3. As root on the server:
 
 ```bash
@@ -21,8 +21,13 @@ SIGWIDE_HOST=app.example.com SIGWIDE_RELAY_HOST=relay.example.com ENTRA_CLIENT_I
   bash <(curl -fsSL https://raw.githubusercontent.com/ufukkay/Sing365/main/deploy/install.sh)
 ```
 
-It asks for the client secret (hidden input), generates the other secrets into `/opt/sigwide/deploy/.env`
-(root only), builds the images and starts everything. To install from a branch, add `SIGWIDE_BRANCH=<branch>`.
+It generates the secrets into `/opt/sigwide/deploy/.env` (root only) and a certificate for Entra into
+`/opt/sigwide/deploy/entra/` (the private key never leaves the server), builds the images and starts everything.
+To install from a branch, add `SIGWIDE_BRANCH=<branch>`.
+
+4. Download the public certificate from `https://<panel>/api/entra/certificate` and upload it to the app
+   registration under Certificates & secrets > Certificates. The certificate is valid for 2 years: to renew,
+   delete `deploy/entra/`, run `install.sh` again and upload the new certificate (keep the old one until then).
 
 ## Update
 

@@ -229,4 +229,19 @@ describe("mapUser", () => {
     expect(mapUser(user, ["extensionattribute1"])?.extensionAttrs).toEqual({ extensionAttribute1: "Kullanılan" });
     expect(mapUser(user, [])?.extensionAttrs).toEqual({});
   });
+
+  it("signs the token request with a certificate assertion instead of a secret", async () => {
+    let sent: URLSearchParams | undefined;
+    const impl = (async (url: string, init?: RequestInit) => {
+      sent = new URLSearchParams(String(init?.body));
+      return new Response(JSON.stringify({ access_token: "t", expires_in: 3600 }), { status: 200 });
+    }) as typeof fetch;
+    const audiences: string[] = [];
+    const graph = new GraphClient("tid", { clientId: "c", clientAssertion: async (aud) => (audiences.push(aud), "signed.jwt") }, impl);
+    await graph.accessToken();
+    expect(sent?.get("client_assertion")).toBe("signed.jwt");
+    expect(sent?.get("client_assertion_type")).toBe("urn:ietf:params:oauth:client-assertion-type:jwt-bearer");
+    expect(sent?.has("client_secret")).toBe(false);
+    expect(audiences).toEqual(["https://login.microsoftonline.com/tid/oauth2/v2.0/token"]);
+  });
 });

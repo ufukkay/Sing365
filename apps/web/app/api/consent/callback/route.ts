@@ -2,6 +2,7 @@ import { after, NextResponse, type NextRequest } from "next/server";
 import { upsertTenantOnConsent } from "@sing365/db";
 import { GraphClient } from "@sing365/graph";
 import { ensureAdmin } from "@/lib/admins";
+import { appCredentials } from "@/lib/app-credentials";
 import { getDb } from "@/lib/data";
 import { env } from "@/lib/env";
 import { FLOW_COOKIE, readFlow, readSession, sessionCookie, signSession } from "@/lib/session";
@@ -45,7 +46,7 @@ export async function GET(req: NextRequest) {
 async function appCanSignIn(tid: string): Promise<boolean> {
   for (let attempt = 0; attempt < 4; attempt++) {
     try {
-      await new GraphClient(tid, { clientId: env.entraClientId, clientSecret: env.entraClientSecret }).accessToken();
+      await new GraphClient(tid, appCredentials()).accessToken();
       return true;
     } catch {
       await new Promise((r) => setTimeout(r, 2000));

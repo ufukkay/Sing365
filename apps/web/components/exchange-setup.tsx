@@ -1,6 +1,6 @@
 "use client";
 import { useActionState, useState } from "react";
-import { createRelayKeyAction, type RelayKeyState } from "@/app/(panel)/exchange/actions";
+import { createRelayKeyAction, type RelayKeyState } from "@/app/(panel)/settings/actions";
 import { Badge, Button, Card } from "./ui";
 
 const KEY_PLACEHOLDER = "<RÖLE ANAHTARI>";

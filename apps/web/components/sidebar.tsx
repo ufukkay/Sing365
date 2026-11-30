@@ -2,14 +2,13 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, PenLine, Plug, Users } from "lucide-react";
+import { LayoutDashboard, PenLine, Settings } from "lucide-react";
 import { cx } from "./ui";
 
 const nav = [
   { href: "/", label: "Genel bakış", icon: LayoutDashboard },
   { href: "/signatures", label: "İmzalar", icon: PenLine },
-  { href: "/users", label: "Kişiler", icon: Users },
-  { href: "/exchange", label: "Exchange bağlantısı", icon: Plug },
+  { href: "/settings", label: "Ayarlar", icon: Settings },
 ];
 
 export function Sidebar({ vertical = false }: { vertical?: boolean }) {

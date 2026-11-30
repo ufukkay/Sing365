@@ -7,7 +7,9 @@ export type Fetch = typeof fetch;
 
 export interface AppCredentials {
   clientId: string;
-  clientSecret: string;
+  /** A client secret, or (preferred) clientAssertion: a signed certificate assertion for the given token URL. */
+  clientSecret?: string;
+  clientAssertion?: (tokenUrl: string) => Promise<string>;
   /** Defaults to https://login.microsoftonline.com */
   authority?: string;
 }
@@ -23,7 +25,7 @@ export class GraphError extends Error {
     super(message);
   }
   /**
-   * Sigwide's own client secret is wrong or expired (AADSTS7000215, 7000222). This is our
+   * Sigwide's own credential (secret or certificate) is wrong or expired. This is our
    * configuration problem, not the customer's: it must never mark their consent as revoked.
    */
   get isCredentialProblem(): boolean {
@@ -36,7 +38,23 @@ export class GraphError extends Error {
   }
 }
 
-const CREDENTIAL_ERRORS = new Set([7000215, 7000222]);
+/**
+ * Wrong or expired secret (7000215, 7000222), or a certificate Entra does not know or cannot
+ * verify (700027, 700024 clock skew, 7000274/7000277 key or thumbprint problems).
+ */
+const CREDENTIAL_ERRORS = new Set([7000215, 7000222, 700027, 700024, 7000274, 7000277]);
+
+/** The token-request fields that prove the app's identity: a certificate assertion if there is one, else the secret. */
+export async function clientAuth(creds: Pick<AppCredentials, "clientSecret" | "clientAssertion">, tokenUrl: string): Promise<Record<string, string>> {
+  if (creds.clientAssertion) {
+    return {
+      client_assertion_type: "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+      client_assertion: await creds.clientAssertion(tokenUrl),
+    };
+  }
+  if (creds.clientSecret) return { client_secret: creds.clientSecret };
+  throw new Error("no client credential configured");
+}
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -53,12 +71,13 @@ export class GraphClient {
   async accessToken(): Promise<string> {
     if (this.token && this.token.expiresAt > Date.now() + 60_000) return this.token.value;
     const authority = this.creds.authority ?? "https://login.microsoftonline.com";
-    const res = await this.fetchImpl(`${authority}/${encodeURIComponent(this.tenantId)}/oauth2/v2.0/token`, {
+    const tokenUrl = `${authority}/${encodeURIComponent(this.tenantId)}/oauth2/v2.0/token`;
+    const res = await this.fetchImpl(tokenUrl, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
         client_id: this.creds.clientId,
-        client_secret: this.creds.clientSecret,
+        ...(await clientAuth(this.creds, tokenUrl)),
         scope: "https://graph.microsoft.com/.default",
         grant_type: "client_credentials",
       }),

@@ -12,7 +12,7 @@ export interface RelayKeyState {
 export async function createRelayKeyAction(_prev: RelayKeyState): Promise<RelayKeyState> {
   const { tenantId } = await requirePanel();
   const key = await data.createRelayKey(tenantId);
-  revalidatePath("/exchange");
+  revalidatePath("/settings");
   revalidatePath("/");
   return { key };
 }

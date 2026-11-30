@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { ensureAdmin } from "@/lib/admins";
+import { appCredentials } from "@/lib/app-credentials";
 import { data, getDb } from "@/lib/data";
 import { exchangeCode, verifyEntraToken } from "@/lib/entra";
 import { env } from "@/lib/env";
@@ -18,8 +19,7 @@ export async function GET(req: NextRequest) {
   let claims;
   try {
     const { id_token } = await exchangeCode({
-      clientId: env.entraClientId,
-      clientSecret: env.entraClientSecret,
+      credentials: appCredentials(),
       code,
       redirectUri: `${env.publicUrl}/api/auth/callback/microsoft-entra-id`,
       codeVerifier: flow.verifier!,

@@ -2,7 +2,8 @@ import "server-only";
 import { GraphClient, syncTenant, type SyncResult } from "@sing365/graph";
 import { layoutFields } from "@sing365/render";
 import { data, getDb } from "./data";
-import { env } from "./env";
+import { appCredentials } from "./app-credentials";
+import { env, hasEntraCredential } from "./env";
 
 const CORE_DIRECTORY_FIELDS = [
   "job_title",
@@ -16,7 +17,7 @@ const CORE_DIRECTORY_FIELDS = [
 /** Runs a directory sync for one tenant with the app's own credentials. */
 export async function runSync(tenantId: string, entraTenantId: string, opts: { forceFull?: boolean } = {}): Promise<SyncResult | null> {
   const db = getDb();
-  if (!db || !env.entraClientId || !env.entraClientSecret) return null;
+  if (!db || !env.entraClientId || !hasEntraCredential()) return null;
 
   const [templates, rules] = await Promise.all([data.listTemplates(tenantId), data.listRules(tenantId)]);
   const fields = new Set<string>(CORE_DIRECTORY_FIELDS);
@@ -32,6 +33,6 @@ export async function runSync(tenantId: string, entraTenantId: string, opts: { f
     for (const attr of rule.exceptions?.attr ?? []) fields.add(attr.key.toLowerCase());
   }
 
-  const graph = new GraphClient(entraTenantId, { clientId: env.entraClientId, clientSecret: env.entraClientSecret });
+  const graph = new GraphClient(entraTenantId, appCredentials());
   return syncTenant(db, graph, tenantId, { ...opts, fields });
 }
