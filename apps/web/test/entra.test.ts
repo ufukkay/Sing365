@@ -2,8 +2,8 @@ import { describe, expect, it, beforeAll } from "vitest";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWK } from "jose";
 import { verifyEntraToken } from "../lib/entra";
 
-const TID = "16e3cdc7-4fc8-4d21-815d-7c3ece9a95e7";
-const CLIENT = "58134c28-ee7a-486b-8910-50ba41069e04";
+const TID = "00000000-0000-4000-8000-000000000001";
+const CLIENT = "00000000-0000-4000-8000-000000000002";
 
 let privateKey: CryptoKey;
 let keys: ReturnType<typeof createLocalJWKSet>;
@@ -18,7 +18,7 @@ beforeAll(async () => {
 });
 
 const token = (claims: Record<string, unknown>, key = privateKey) =>
-  new SignJWT({ tid: TID, oid: "oid-1", preferred_username: "ufuk@talay.com", ...claims })
+  new SignJWT({ tid: TID, oid: "oid-1", preferred_username: "ayse@ornekfirma.com", ...claims })
     .setProtectedHeader({ alg: "RS256", kid: "k1" })
     .setIssuer((claims.iss as string) ?? `https://login.microsoftonline.com/${TID}/v2.0`)
     .setAudience((claims.aud as string) ?? CLIENT)

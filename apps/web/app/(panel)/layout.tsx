@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { CircleCheck, LogOut, RefreshCw } from "lucide-react";
+import { BrandName } from "@/components/brand";
 import { Sidebar } from "@/components/sidebar";
 import { ThemePicker } from "@/components/theme-picker";
 import { Badge } from "@/components/ui";
@@ -18,8 +19,8 @@ export default async function PanelLayout({ children }: { children: React.ReactN
         <a href="#main" className="sr-only focus:not-sr-only">
           İçeriğe geç
         </a>
-        <Link href="/" className="shrink-0 text-base font-bold tracking-tight text-accent">
-          Sigwide
+        <Link href="/" className="shrink-0 text-base text-text">
+          <BrandName className="[&_svg]:size-6" />
         </Link>
         <div className="hidden md:block">
           <Sidebar />

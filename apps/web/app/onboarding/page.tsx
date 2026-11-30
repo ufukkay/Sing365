@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { BrandName, LegalLinks } from "@/components/brand";
 import { Button, Card } from "@/components/ui";
 import { readSession } from "@/lib/session";
 
@@ -19,7 +20,8 @@ export default async function Onboarding({ searchParams }: { searchParams: Promi
   if (session.tenantId) redirect("/");
   const { error } = await searchParams;
   return (
-    <main className="flex min-h-screen items-center justify-center bg-surface px-4">
+    <main className="flex min-h-screen flex-col items-center justify-center gap-6 bg-surface px-4 py-10">
+      <BrandName className="text-lg" />
       <Card className="w-full max-w-lg">
         <h1 className="text-2xl font-bold">Microsoft 365 kuruluşunuzu bağlayın</h1>
         <p className="mt-2 text-sm text-text-muted">
@@ -43,6 +45,7 @@ export default async function Onboarding({ searchParams }: { searchParams: Promi
         </form>
         <p className="mt-3 text-xs text-text-muted">Giriş yapan: {session.email}</p>
       </Card>
+      <LegalLinks />
     </main>
   );
 }

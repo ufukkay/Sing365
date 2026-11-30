@@ -123,9 +123,9 @@ describe.runIf(ADMIN_URL && APP_URL)("Postgres data layer + signature", () => {
     const html = `<p><b>{{given_name}} {{surname|upper}}</b>{{#job_title}} | {{job_title}}{{/job_title}}</p>
       <p>{{street_address}} {{postal_code}} {{city}} / {{state}}</p>
       <p>T: {{business_phone}}{{#mobile_phone}} | M: {{mobile_phone}}{{/mobile_phone}}</p>`;
-    expect(htmlProblems("Talay", html)).toEqual([]);
+    expect(htmlProblems("Örnek", html)).toEqual([]);
     const id = await data.createTemplateWithRule(tid, {
-      name: "Talay", kind: "signature", status: "published", layout: htmlLayout(html), priority: 50,
+      name: "Örnek", kind: "signature", status: "published", layout: htmlLayout(html), priority: 50,
       rule: { senders: { all: true }, recipients: { scope: "any" }, appliesTo: "both" },
     });
 
@@ -136,9 +136,9 @@ describe.runIf(ADMIN_URL && APP_URL)("Postgres data layer + signature", () => {
     expect(r.ok && r.html).not.toContain("M:");
     expect(r.ok && r.html).not.toContain(" | ");
 
-    await data.updateTemplate(tid, id, { name: "Talay 2", layout: htmlLayout("<p>{{email}}</p>") });
+    await data.updateTemplate(tid, id, { name: "Örnek 2", layout: htmlLayout("<p>{{email}}</p>") });
     const t = await data.getTemplate(tid, id);
-    expect(t && { name: t.name, version: t.version, html: htmlOf(t) }).toEqual({ name: "Talay 2", version: 2, html: "<p>{{email}}</p>" });
+    expect(t && { name: t.name, version: t.version, html: htmlOf(t) }).toEqual({ name: "Örnek 2", version: 2, html: "<p>{{email}}</p>" });
     expect(await data.getTemplate(tenantId, id)).toBeNull();
   });
 });

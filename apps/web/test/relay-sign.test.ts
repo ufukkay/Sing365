@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
-// Seed (demo) data: tenant "Örnek Lojistik", domain example.com.
+// Seed (demo) data: tenant "Örnek Şirket", domain example.com.
 let POST: (req: Request) => Promise<Response>;
 let key: string;
 
