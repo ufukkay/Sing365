@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { senderMatches, type AttrCondition, type Sender, type SenderCondition } from "@sing365/rules";
+import { expandAudiences, senderMatches, type AttrCondition, type SavedAudience, type Sender, type SenderCondition } from "@sing365/rules";
 import { Plus, Search, X } from "lucide-react";
 
 export interface PickOption {
@@ -203,6 +203,7 @@ export interface TargetPickerProps {
     departments: string[];
     offices: string[];
     users: string[];
+    audiences: string[];
     match: "all" | "any";
     conditions: ConditionRow[];
     exceptUsers: string[];
@@ -216,6 +217,10 @@ export interface TargetPickerProps {
   suggestions: Record<string, string[]>;
   /** Everyone in the directory, in the rule engine's terms, for the live audience count. */
   directory: AudiencePerson[];
+  /** The tenant's saved audiences (chosen by id; their conditions feed the live count). */
+  savedAudiences: SavedAudience[];
+  /** Defining a saved audience: no "everyone" choice and no exceptions. */
+  forAudience?: boolean;
 }
 
 export interface AudiencePerson extends Sender {
@@ -261,10 +266,11 @@ function AudiencePreview({ directory, senders, exceptions, total }: {
 
 const clean = (values: string[]) => [...new Set(values.map((v) => v.trim()).filter(Boolean))];
 
-export function TargetPicker({ initial, groups, departments, offices, people, fields, suggestions, directory }: TargetPickerProps) {
-  const [all, setAll] = useState(initial.all);
+export function TargetPicker({ initial, groups, departments, offices, people, fields, suggestions, directory, savedAudiences, forAudience }: TargetPickerProps) {
+  const [all, setAll] = useState(forAudience ? false : initial.all);
   const hasExceptions = initial.exceptUsers.length + initial.exceptGroups.length > 0;
   const [picked, setPicked] = useState({
+    audiences: initial.audiences,
     groups: initial.groups, departments: initial.departments, offices: initial.offices, users: initial.users,
     exceptGroups: initial.exceptGroups, exceptUsers: initial.exceptUsers,
   });
@@ -277,18 +283,20 @@ export function TargetPicker({ initial, groups, departments, offices, people, fi
     const items: AttrCondition[] = conds.rows
       .filter((r) => r.key && (!opNeedsValue(r.op) || r.value?.trim()))
       .map((r) => ({ key: r.key, op: r.op as AttrCondition["op"], value: r.value?.trim() }));
-    return {
+    return expandAudiences({
+      audiences: clean(picked.audiences),
       groups: clean(picked.groups),
       departments: clean(picked.departments),
       users: clean(picked.users),
       attr: clean(picked.offices).map((value) => ({ key: OFFICE, op: "equals" as const, value })),
       ...(items.length ? { conditions: { match: conds.match, items } } : {}),
-    };
-  }, [all, picked, conds]);
+    }, savedAudiences)!;
+  }, [all, picked, conds, savedAudiences]);
   const exceptions = useMemo<SenderCondition>(() => ({ groups: clean(picked.exceptGroups), users: clean(picked.exceptUsers) }), [picked]);
 
   return (
     <div className="grid gap-3">
+      {forAudience ? <input type="hidden" name="audience" value="some" /> : (
       <div role="radiogroup" aria-label="Kimlerin postalarına eklensin?" className="grid gap-2 sm:grid-cols-2">
         {[
           { value: true, title: "Tüm çalışanlar", body: "Dizindeki herkesin postalarına eklenir." },
@@ -303,10 +311,14 @@ export function TargetPicker({ initial, groups, departments, offices, people, fi
           </label>
         ))}
       </div>
+      )}
       {!all && (
         <>
-          <p className="text-xs text-text-muted">Seçtiklerinizden herhangi birine uyan herkes bu imzayı alır.</p>
+          <p className="text-xs text-text-muted">{forAudience ? "Seçtiklerinizden herhangi birine uyan herkes bu kitleye girer." : "Seçtiklerinizden herhangi birine uyan herkes bu imzayı alır."}</p>
           <div className="grid gap-3 md:grid-cols-2">
+            {!forAudience && savedAudiences.length > 0 && (
+              <MultiPick name="audiences" label="Kayıtlı kitleler" options={savedAudiences.map((a) => ({ value: a.id, label: a.name }))} initial={initial.audiences} placeholder="Kitle ara" onChange={pick("audiences")} />
+            )}
             <MultiPick name="groups" label="Gruplar" options={groups} initial={initial.groups} placeholder="Grup ara" onChange={pick("groups")} />
             <MultiPick name="departments" label="Departmanlar" options={departments} initial={initial.departments} placeholder="Departman ara" onChange={pick("departments")} />
             <MultiPick name="offices" label="Ofisler" options={offices} initial={initial.offices} placeholder="Ofis ara" onChange={pick("offices")} />
@@ -315,6 +327,7 @@ export function TargetPicker({ initial, groups, departments, offices, people, fi
           </div>
         </>
       )}
+      {!forAudience && (
       <details open={hasExceptions} className="rounded-md border border-border bg-surface px-3 py-2">
         <summary className="cursor-pointer text-sm font-medium">Hariç tutulanlar{hasExceptions ? ` (${initial.exceptUsers.length + initial.exceptGroups.length})` : ""}</summary>
         <div className="mt-3 grid gap-3 pb-1 md:grid-cols-2">
@@ -322,6 +335,7 @@ export function TargetPicker({ initial, groups, departments, offices, people, fi
           <MultiPick name="exceptUsers" label="Hariç kişiler" options={people} initial={initial.exceptUsers} placeholder="Ad veya e-posta ara" onChange={pick("exceptUsers")} />
         </div>
       </details>
+      )}
       <AudiencePreview directory={directory} senders={senders} exceptions={exceptions} total={directory.length} />
     </div>
   );

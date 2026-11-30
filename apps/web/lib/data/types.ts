@@ -1,5 +1,5 @@
 import type { Layout } from "@sing365/render";
-import type { Rule } from "@sing365/rules";
+import type { Rule, SavedAudience } from "@sing365/rules";
 
 /**
  * The data layer contract. The seed implementation (seed.ts) and the Postgres
@@ -29,6 +29,8 @@ export interface TenantSettings {
   defaultTemplateId?: string | null;
   /** Disabled accounts that are shared mailboxes: treated like everyone else (pickers, counts, signatures). */
   sharedMailboxIds?: string[];
+  /** Named audiences defined once and chosen in any signature or campaign ("İzmir Satış"). */
+  audiences?: SavedAudience[];
 }
 
 export interface DirectoryUser {

@@ -1,5 +1,5 @@
 import { layoutForMessage, render, type FieldValues } from "@sing365/render";
-import { domainOf, resolve, type Mode, type ResolveContext, type Rule, type TraceEntry } from "@sing365/rules";
+import { domainOf, expandAudiences, resolve, type Mode, type ResolveContext, type Rule, type SavedAudience, type TraceEntry } from "@sing365/rules";
 import type { DataLayer, DirectoryUser, Template, TenantSettings } from "./data/types";
 
 /** Directory values for placeholders. Overrides (self-service, admin edits) win over synced values. */
@@ -70,6 +70,14 @@ export function resolveWithDefault(rules: Rule[], ctx: ResolveContext, defaultTe
   return { templateId: defaultTemplateId ?? null, ruleId: null, viaDefault: Boolean(defaultTemplateId), trace: res.trace };
 }
 
+/** Rules as the engine needs them: saved-audience references replaced by the audiences' conditions. */
+export function effectiveRules(rules: Rule[], audiences: SavedAudience[] | undefined): Rule[] {
+  if (!audiences?.length) return rules;
+  return rules.map((r) => (r.senders.audiences?.length || r.exceptions?.audiences?.length
+    ? { ...r, senders: expandAudiences(r.senders, audiences)!, exceptions: expandAudiences(r.exceptions, audiences) }
+    : r));
+}
+
 /** Whether pilot mode lets this person get signatures (always true when pilot mode is off). */
 export function inPilot(settings: TenantSettings | undefined, userId: string): boolean {
   const pilot = settings?.pilot;
@@ -83,7 +91,7 @@ export async function buildSignature(db: DataLayer, req: SignatureRequest): Prom
   if (!user || (!user.accountEnabled && !tenant.settings.sharedMailboxIds?.includes(user.id))) return { ok: false, reason: "unknown_sender", trace: [] };
   if (!inPilot(tenant.settings, user.id)) return { ok: true, templateId: null, version: null, html: "", text: "", missing: [], trace: [], outsidePilot: true };
 
-  const rules = await db.listRules(tenant.id);
+  const rules = effectiveRules(await db.listRules(tenant.id), tenant.settings.audiences);
   const templates = await db.listTemplates(tenant.id);
   const live = (kind: Template["kind"]) => new Set(templates.filter((t) => t.kind === kind && t.status === "published").map((t) => t.id));
   const published = live("signature");

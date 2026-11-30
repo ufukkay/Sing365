@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolve, type Rule, type Sender } from "../src/index";
+import { expandAudiences, resolve, type Rule, type Sender } from "../src/index";
 
 const now = new Date("2026-12-01T10:00:00Z");
 const internalDomains = ["acme.com.tr"];
@@ -82,6 +82,19 @@ describe("resolve", () => {
     expect(resolve([any], ctx(mehmet)).templateId).toBeNull();
     const empty = rule({ id: "r", templateId: "t", senders: { conditions: { match: "all", items: [] } } });
     expect(resolve([empty], ctx(ayse)).templateId).toBeNull();
+  });
+
+  it("applies saved audiences through expandAudiences", () => {
+    const audiences = [{ id: "a1", name: "İstanbul satış", senders: { conditions: { match: "all" as const, items: [
+      { key: "office_location", op: "equals" as const, value: "istanbul" },
+      { key: "job_title", op: "contains" as const, value: "manager" },
+    ] } } }];
+    const senders = expandAudiences({ audiences: ["a1", "gone"] }, audiences)!;
+    expect(senders.any).toHaveLength(1);
+    const r = rule({ id: "r", templateId: "t", senders });
+    expect(resolve([r], ctx(ayse)).templateId).toBe("t");
+    expect(resolve([r], ctx(mehmet)).templateId).toBeNull();
+    expect(resolve([rule({ id: "r", templateId: "t", senders: { audiences: ["a1"] } })], ctx(ayse)).templateId).toBeNull();
   });
 
   it("exceptions win over targeting", () => {

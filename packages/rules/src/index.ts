@@ -26,6 +26,10 @@ export interface SenderCondition {
    * "any" needs one (OR). Counts as one more alternative next to the lists above.
    */
   conditions?: ConditionSet;
+  /** Saved audiences, by id. Expanded into `any` before matching (see expandAudiences); the engine itself ignores them. */
+  audiences?: string[];
+  /** Nested alternatives: matches when any of them matches (how saved audiences are applied). */
+  any?: SenderCondition[];
 }
 
 export interface ConditionSet {
@@ -132,6 +136,21 @@ function attrMatches(c: AttrCondition, sender: Sender): boolean {
   }
 }
 
+export interface SavedAudience {
+  id: string;
+  name: string;
+  senders: SenderCondition;
+}
+
+/** Replaces saved-audience references with the audiences' own conditions. Unknown ids match nobody. */
+export function expandAudiences(cond: SenderCondition | undefined, audiences: SavedAudience[]): SenderCondition | undefined {
+  if (!cond?.audiences?.length) return cond;
+  const byId = new Map(audiences.map((a) => [a.id, a]));
+  const nested = cond.audiences.map((id) => byId.get(id)?.senders).filter((s): s is SenderCondition => Boolean(s)).map(({ audiences: _a, any: _n, ...s }) => s);
+  // The ids stay for explanations ("X kitlesinde"); the engine only reads `any`.
+  return { ...cond, any: [...(cond.any ?? []), ...nested] };
+}
+
 /** Whether a condition set holds for the sender. An empty set never matches. */
 export function conditionsMatch(set: ConditionSet | undefined, sender: Sender): boolean {
   if (!set || set.items.length === 0) return false;
@@ -150,6 +169,10 @@ export function senderMatches(cond: SenderCondition | undefined, sender: Sender)
   const attr = cond.attr?.find((a) => attrMatches(a, sender));
   if (attr) return `${attr.key} özelliği ${attr.op}${attr.value ? ` ${attr.value}` : ""}`;
   if (conditionsMatch(cond.conditions, sender)) return "koşullara uyuyor";
+  for (const nested of cond.any ?? []) {
+    const why = senderMatches(nested, sender);
+    if (why) return why;
+  }
   return null;
 }
 

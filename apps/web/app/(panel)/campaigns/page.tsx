@@ -5,7 +5,7 @@ import { Badge, Card, EmptyState, PageHeader } from "@/components/ui";
 import { requirePanel } from "@/lib/context";
 import { data } from "@/lib/data";
 import { bannerConfig, bannerState, type BannerState } from "@/lib/banner";
-import { assignmentCounts, describeTargeting, namesFrom, toTargeting } from "@/lib/targeting";
+import { assignmentCounts, describeTargeting, effectiveRules, namesFrom, toTargeting } from "@/lib/targeting";
 import { deleteBannerAction } from "./actions";
 
 export const metadata = { title: "Kampanyalar" };
@@ -29,8 +29,8 @@ export default async function CampaignsPage() {
   ]);
   const banners = templates.filter((t) => t.kind === "banner");
   const ruleOf = new Map(rules.map((r) => [r.templateId, r]));
-  const names = namesFrom(groups, users);
-  const reach = assignmentCounts(rules.filter((r) => banners.some((b) => b.id === r.templateId)).map((r) => ({ ...r, activeFrom: null, activeUntil: null })), users, tenant?.domains ?? []);
+  const names = namesFrom(groups, users, tenant?.settings.audiences);
+  const reach = assignmentCounts(effectiveRules(rules, tenant?.settings.audiences).filter((r) => banners.some((b) => b.id === r.templateId)).map((r) => ({ ...r, activeFrom: null, activeUntil: null })), users, tenant?.domains ?? []);
 
   return (
     <>

@@ -38,19 +38,21 @@ export type TargetingProblem = "condition" | "empty_audience" | "group";
  */
 export async function submittedTargeting(form: FormData, tenantId: string, saved?: Targeting): Promise<{ targeting: Targeting } | { problem: TargetingProblem }> {
   const conditions = submittedConditions(form);
+  const audienceIds = new Set(((await data.getTenant(tenantId))?.settings.audiences ?? []).map((a) => a.id));
   const targeting: Targeting = {
     all: form.get("audience") !== "some",
     groups: submittedList(form, "groups"),
     departments: submittedList(form, "departments"),
     offices: submittedList(form, "offices"),
     users: submittedList(form, "users"),
+    audiences: submittedList(form, "audiences").filter((id) => audienceIds.has(id)),
     match: form.get("conditionMatch") === "any" ? "any" : "all",
     conditions: conditions ?? [],
     exceptUsers: submittedList(form, "exceptUsers"),
     exceptGroups: submittedList(form, "exceptGroups"),
   };
   if (!targeting.all && conditions === null) return { problem: "condition" };
-  if (targeting.all) Object.assign(targeting, { groups: [], departments: [], offices: [], users: [], conditions: [] });
+  if (targeting.all) Object.assign(targeting, { groups: [], departments: [], offices: [], users: [], audiences: [], conditions: [] });
   if (!hasTargets(targeting)) return { problem: "empty_audience" };
 
   const [groups, people] = await Promise.all([data.listGroups(tenantId), data.listPeople(tenantId)]);

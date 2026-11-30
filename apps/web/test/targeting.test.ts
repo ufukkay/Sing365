@@ -12,7 +12,7 @@ function person(id: string, extra: Partial<DirectoryUser> = {}): DirectoryUser {
   };
 }
 
-const none: Targeting = { all: false, groups: [], departments: [], offices: [], users: [], match: "all", conditions: [], exceptUsers: [], exceptGroups: [] };
+const none: Targeting = { all: false, groups: [], departments: [], offices: [], users: [], audiences: [], match: "all", conditions: [], exceptUsers: [], exceptGroups: [] };
 
 function rule(id: string, priority: number, t: Targeting, extra: Partial<Rule> = {}): Rule {
   return { id, templateId: `t-${id}`, priority, enabled: true, appliesTo: "both", recipients: { scope: "any" }, senders: toSenders(t), exceptions: toExceptions(t), ...extra };
@@ -44,6 +44,18 @@ describe("targeting", () => {
     expect(inAudience(any, senderOf(person("can", { department: "Satış", city: "Ankara" })))).toBe(true);
     expect(describeTargeting(t, namesFrom([], []))).toBe('Departman eşittir "Satış" ve Şehir eşittir "İzmir" olanlar');
     expect(toSenders({ ...t, conditions: [{ key: "job_title", op: "equals", value: " " }] }).conditions).toBeUndefined();
+  });
+
+  it("keeps saved audiences in a rule and applies them through effectiveRules", async () => {
+    const { effectiveRules } = await import("../lib/targeting");
+    const t: Targeting = { ...none, audiences: ["a1"] };
+    const r = rule("a", 10, t);
+    expect(toTargeting(r)).toEqual(t);
+    const audiences = [{ id: "a1", name: "Ankara", senders: { attr: [{ key: "office_location", op: "equals" as const, value: "Ankara" }] } }];
+    const [live] = effectiveRules([r], audiences);
+    expect(inAudience(live!, senderOf(person("can", { officeLocation: "ankara" })))).toBe(true);
+    expect(inAudience(r, senderOf(person("can", { officeLocation: "ankara" })))).toBe(false);
+    expect(describeTargeting(t, namesFrom([], [], audiences))).toBe("Ankara kitlesi");
   });
 
   it("matches any chosen target and honours exceptions", () => {

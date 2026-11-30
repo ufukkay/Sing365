@@ -1,6 +1,8 @@
-import { senderMatches, type AttrCondition, type Rule, type Sender, type SenderCondition } from "@sing365/rules";
+import { senderMatches, type AttrCondition, type Rule, type SavedAudience, type Sender, type SenderCondition } from "@sing365/rules";
 import type { DirectoryGroup, DirectoryUser } from "./data/types";
-import { fieldValues, resolveWithDefault } from "./signature";
+import { effectiveRules, fieldValues, resolveWithDefault } from "./signature";
+
+export { effectiveRules };
 import { visualFields } from "./visual-signature";
 
 /**
@@ -15,6 +17,8 @@ export interface Targeting {
   departments: string[];
   offices: string[];
   users: string[];
+  /** Saved audiences (ids), each matching whoever its own choices match. */
+  audiences: string[];
   /** Directory-field conditions; "all" = every one must hold, "any" = one is enough. */
   match: "all" | "any";
   conditions: AttrCondition[];
@@ -40,7 +44,7 @@ export const conditionFields: { key: string; label: string; group: string }[] = 
 export const MAX_CONDITIONS = 20;
 
 export const emptyTargeting = (): Targeting => ({
-  all: true, groups: [], departments: [], offices: [], users: [], match: "all", conditions: [], exceptUsers: [], exceptGroups: [],
+  all: true, groups: [], departments: [], offices: [], users: [], audiences: [], match: "all", conditions: [], exceptUsers: [], exceptGroups: [],
 });
 
 const fieldKeys = new Set(conditionFields.map((f) => f.key));
@@ -67,7 +71,7 @@ export function editableRule(rules: Rule[]): Rule | undefined {
 export function toTargeting(rule: Pick<Rule, "senders" | "exceptions">): Targeting | undefined {
   const { senders } = rule;
   const exceptions = rule.exceptions ?? {};
-  if (Object.keys(senders).some((key) => !["all", "groups", "departments", "users", "attr", "conditions"].includes(key))) return undefined;
+  if (Object.keys(senders).some((key) => !["all", "groups", "departments", "users", "attr", "conditions", "audiences"].includes(key))) return undefined;
   if (Object.keys(exceptions).some((key) => !["users", "groups"].includes(key))) return undefined;
   const attrs = senders.attr ?? [];
   if (attrs.some((a) => a.key !== OFFICE_KEY || a.op !== "equals" || !a.value)) return undefined;
@@ -79,18 +83,19 @@ export function toTargeting(rule: Pick<Rule, "senders" | "exceptions">): Targeti
     departments: senders.departments ?? [],
     offices: attrs.map((a) => a.value!),
     users: senders.users ?? [],
+    audiences: senders.audiences ?? [],
     match: set?.match ?? "all",
     conditions: set?.items.map((c) => ({ key: c.key, op: c.op, ...(c.value != null ? { value: c.value } : {}) })) ?? [],
     exceptUsers: exceptions.users ?? [],
     exceptGroups: exceptions.groups ?? [],
   };
   // "Everyone" plus specific targets is not something this screen can show faithfully.
-  if (t.all && (t.groups.length || t.departments.length || t.offices.length || t.users.length || t.conditions.length)) return undefined;
+  if (t.all && (t.groups.length || t.departments.length || t.offices.length || t.users.length || t.conditions.length || t.audiences.length)) return undefined;
   return t;
 }
 
 export function hasTargets(t: Targeting): boolean {
-  return t.all || t.groups.length + t.departments.length + t.offices.length + t.users.length + t.conditions.length > 0;
+  return t.all || t.groups.length + t.departments.length + t.offices.length + t.users.length + t.conditions.length + t.audiences.length > 0;
 }
 
 export function toSenders(t: Targeting): SenderCondition {
@@ -100,6 +105,7 @@ export function toSenders(t: Targeting): SenderCondition {
   if (t.departments.length) s.departments = uniq(t.departments);
   if (t.offices.length) s.attr = uniq(t.offices).map((value) => ({ key: OFFICE_KEY, op: "equals" as const, value }));
   if (t.users.length) s.users = uniq(t.users);
+  if (t.audiences.length) s.audiences = uniq(t.audiences);
   const items = t.conditions.filter(validCondition).map((c) => ({
     key: c.key, op: c.op, ...(opOf.get(c.op)!.needsValue ? { value: c.value!.trim() } : {}),
   }));
@@ -117,14 +123,17 @@ export function toExceptions(t: Targeting): SenderCondition {
 export interface Names {
   groups: Map<string, string>;
   people: Map<string, string>;
+  audiences: Map<string, string>;
 }
 
-export function namesFrom(groups: DirectoryGroup[], people: { id: string; displayName: string }[]): Names {
+export function namesFrom(groups: DirectoryGroup[], people: { id: string; displayName: string }[], audiences: SavedAudience[] = []): Names {
   return {
     groups: new Map(groups.map((g) => [g.id, g.displayName])),
     people: new Map(people.map((p) => [p.id, p.displayName])),
+    audiences: new Map(audiences.map((a) => [a.id, a.name])),
   };
 }
+
 
 function list(items: string[], max = 3): string {
   if (items.length <= max) return items.join(", ");
@@ -153,6 +162,7 @@ export function describeTargeting(t: Targeting, names: Names): string {
     if (t.departments.length) parts.push(`${list(t.departments)} ${t.departments.length > 1 ? "departmanları" : "departmanı"}`);
     if (t.offices.length) parts.push(`${list(t.offices)} ${t.offices.length > 1 ? "ofisleri" : "ofisi"}`);
     if (t.users.length) parts.push(t.users.length <= 2 ? list(t.users.map((id) => names.people.get(id) ?? "silinmiş kişi")) : `${t.users.length} kişi`);
+    if (t.audiences.length) parts.push(`${list(t.audiences.map((id) => names.audiences.get(id) ?? "silinmiş kitle"))} ${t.audiences.length > 1 ? "kitleleri" : "kitlesi"}`);
     if (t.conditions.length) parts.push(`${describeConditions(t)} olanlar`);
   }
   if (!parts.length) parts.push("Henüz kimse seçilmedi");

@@ -1,12 +1,12 @@
 import Link from "next/link";
-import { ArrowDown, ArrowUp, PenLine, Search, UserRound } from "lucide-react";
+import { ArrowDown, ArrowUp, PenLine, Search, UserRound, Users } from "lucide-react";
 import { layoutForMessage, render } from "@sing365/render";
-import { conditionsMatch, domainOf, resolve, type Rule, type Sender } from "@sing365/rules";
+import { conditionsMatch, domainOf, resolve, senderMatches, type Rule, type SavedAudience, type Sender } from "@sing365/rules";
 import { Badge, Button, Card, EmptyState, PageHeader } from "@/components/ui";
 import { requirePanel } from "@/lib/context";
 import { data } from "@/lib/data";
 import type { DirectoryUser, Template } from "@/lib/data/types";
-import { assignmentCounts, describeConditions, describeTargeting, namesFrom, senderOf, toTargeting, OFFICE_KEY, type Names } from "@/lib/targeting";
+import { assignmentCounts, describeConditions, describeTargeting, effectiveRules, namesFrom, senderOf, toTargeting, OFFICE_KEY, type Names } from "@/lib/targeting";
 import { moveSignatureAction, saveDefaultSignatureAction } from "../signatures/actions";
 import { fieldValues, resolveWithDefault } from "@/lib/signature";
 import { visualFields } from "@/lib/visual-signature";
@@ -28,7 +28,7 @@ const n = (x: number) => x.toLocaleString("tr-TR");
 const iconButton = "inline-flex size-8 items-center justify-center rounded-md border border-border text-text-muted hover:bg-surface hover:text-text disabled:pointer-events-none disabled:opacity-30";
 
 /** Why this rule took the person, in the panel's own words. */
-function reason(rule: Rule, sender: Sender, names: Names): string {
+function reason(rule: Rule, sender: Sender, names: Names, audiences: SavedAudience[]): string {
   const s = rule.senders;
   if (s.all) return "tüm çalışanlara uygulanıyor";
   if (s.users?.includes(sender.id)) return "kişi olarak seçilmiş";
@@ -41,10 +41,13 @@ function reason(rule: Rule, sender: Sender, names: Names): string {
   const o = s.attr?.find((a) => a.key === OFFICE_KEY && (a.value ?? "").trim().toLocaleLowerCase("tr") === office);
   if (o) return `${o.value} ofisinde`;
   if (s.conditions && conditionsMatch(s.conditions, sender)) return `${describeConditions({ match: s.conditions.match, conditions: s.conditions.items })} koşuluna uyuyor`;
+  const audience = audiences.find((a) => s.audiences?.includes(a.id) && senderMatches(a.senders, sender));
+  if (audience) return `${audience.name} kitlesinde`;
   return "imzanın koşullarına uyuyor";
 }
 
-function PersonCheck({ person, rules, bannerRules, templates, names, internalDomains, defaultTemplateId, custom }: {
+function PersonCheck({ person, rules, bannerRules, templates, names, audiences, internalDomains, defaultTemplateId, custom }: {
+  audiences: SavedAudience[];
   person: DirectoryUser;
   rules: Rule[];
   bannerRules: Rule[];
@@ -73,7 +76,7 @@ function PersonCheck({ person, rules, bannerRules, templates, names, internalDom
     const template = res.templateId ? templates.get(res.templateId) : undefined;
     const bannerId = resolve(bannerRules, ctx).templateId;
     const banner = bannerId ? templates.get(bannerId) : undefined;
-    const why = res.viaDefault ? "hiçbir imzaya uymadığı için varsayılan imza" : rule ? reason(rule, sender, names) : "";
+    const why = res.viaDefault ? "hiçbir imzaya uymadığı için varsayılan imza" : rule ? reason(rule, sender, names, audiences) : "";
     return { c, template, banner, why };
   });
   const first = results[0]!;
@@ -119,12 +122,14 @@ export default async function AssignmentsPage({ searchParams }: { searchParams: 
     data.getTenant(tenantId), data.listTemplates(tenantId), data.listRules(tenantId), data.listGroups(tenantId), data.listUsers(tenantId, { limit: 5000 }),
   ]);
   const internalDomains = tenant?.domains ?? [];
-  const names = namesFrom(groups, users);
+  const audiences = tenant?.settings.audiences ?? [];
+  const names = namesFrom(groups, users, audiences);
+  const engineRules = effectiveRules(rules, audiences);
   const signatures = templates.filter((t) => t.kind === "signature" && t.status !== "archived");
   const byTemplate = new Map(signatures.map((t) => [t.id, t]));
   const ruleOf = new Map(rules.map((r) => [r.templateId, r]));
   const ordered = [...signatures].sort((a, b) => (ruleOf.get(a.id)?.priority ?? 999) - (ruleOf.get(b.id)?.priority ?? 999) || a.name.localeCompare(b.name, "tr"));
-  const liveRules = rules.filter((r) => byTemplate.get(r.templateId)?.status === "published");
+  const liveRules = engineRules.filter((r) => byTemplate.get(r.templateId)?.status === "published");
   const pilot = tenant?.settings.pilot?.enabled ? new Set(tenant.settings.pilot.userIds) : null;
   const reached = pilot ? users.filter((u) => pilot.has(u.id)) : users;
   const savedDefault = tenant?.settings.defaultTemplateId ?? null;
@@ -132,7 +137,7 @@ export default async function AssignmentsPage({ searchParams }: { searchParams: 
   const counts = assignmentCounts(liveRules, reached, internalDomains, liveDefault);
   const now = new Date();
   const unsigned = reached.filter((u) => !resolveWithDefault(liveRules, { sender: senderOf(u), mode: "new", recipients: [], internalDomains, now }, liveDefault).templateId);
-  const targeted = assignmentCounts(rules.filter((r) => byTemplate.has(r.templateId)), users, internalDomains);
+  const targeted = assignmentCounts(engineRules.filter((r) => byTemplate.has(r.templateId)), users, internalDomains);
   const nobody = unsigned.length;
 
   // Missing data: fields a person's own signature uses that are empty for them (new mail to an outside address).
@@ -153,7 +158,7 @@ export default async function AssignmentsPage({ searchParams }: { searchParams: 
   const recipient = typeof query.alici === "string" ? query.alici.trim().toLowerCase() : "";
   const custom = EMAIL.test(recipient) ? { recipient, mode: query.tur === "reply" ? "reply" as const : "new" as const } : undefined;
   const liveBanners = new Set(templates.filter((t) => t.kind === "banner" && t.status === "published").map((t) => t.id));
-  const bannerRules = rules.filter((r) => liveBanners.has(r.templateId));
+  const bannerRules = engineRules.filter((r) => liveBanners.has(r.templateId));
   const allTemplates = new Map(templates.map((t) => [t.id, t]));
   const needle = q.toLocaleLowerCase("tr");
   const person = q ? users.find((u) => u.email.toLowerCase() === needle || u.aliases.some((a) => a.toLowerCase() === needle))
@@ -164,6 +169,7 @@ export default async function AssignmentsPage({ searchParams }: { searchParams: 
       <PageHeader
         title="Atamalar"
         description="Hangi imzanın kimlerin postalarına eklendiğini görün ve sırasını belirleyin. Bir kişi birden fazla imzaya uyuyorsa listede üstte olan kullanılır."
+        actions={<Link href="/assignments/audiences" className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border px-3 text-sm font-semibold hover:bg-surface"><Users aria-hidden className="size-4" /> Kayıtlı kitleler</Link>}
       />
       {pilot && (
         <p role="status" className="mb-4 rounded-md border border-warning bg-surface-raised px-3 py-2 text-sm">
@@ -300,7 +306,7 @@ export default async function AssignmentsPage({ searchParams }: { searchParams: 
           </form>
           {q && !person && <p className="mt-3 text-sm text-text-muted">&quot;{q}&quot; ile eşleşen kişi yok.</p>}
           {person && pilot && !pilot.has(person.id) && <p className="mt-3 text-sm text-warning">{person.displayName} pilotta değil: pilot modu açıkken postalarına imza eklenmez. Aşağıda pilot kapanınca alacağı imzalar var.</p>}
-          {person && <PersonCheck person={person} rules={liveRules} bannerRules={bannerRules} templates={allTemplates} names={names} internalDomains={internalDomains} defaultTemplateId={liveDefault} custom={custom} />}
+          {person && <PersonCheck person={person} rules={liveRules} bannerRules={bannerRules} templates={allTemplates} names={names} audiences={audiences} internalDomains={internalDomains} defaultTemplateId={liveDefault} custom={custom} />}
           {!q && <p className="mt-3 text-xs text-text-muted">Yalnızca kullanımdaki imzalar hesaba katılır.</p>}
         </Card>
       </div>

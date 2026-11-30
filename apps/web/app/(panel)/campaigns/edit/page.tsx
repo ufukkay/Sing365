@@ -26,8 +26,8 @@ const iso = (d: Date | string | null | undefined) => (d ? new Date(d).toISOStrin
 
 export default async function CampaignEditPage({ searchParams }: { searchParams: Promise<{ id?: string; notice?: string }> }) {
   const [{ tenantId }, query] = await Promise.all([requirePanel(), searchParams]);
-  const [templates, rules, groups, users] = await Promise.all([
-    data.listTemplates(tenantId), data.listRules(tenantId), data.listGroups(tenantId), data.listUsers(tenantId, { limit: 5000 }),
+  const [tenant, templates, rules, groups, users] = await Promise.all([
+    data.getTenant(tenantId), data.listTemplates(tenantId), data.listRules(tenantId), data.listGroups(tenantId), data.listUsers(tenantId, { limit: 5000 }),
   ]);
   const banner = query.id ? templates.find((t) => t.id === query.id && t.kind === "banner") : undefined;
   const rule = banner ? rules.find((r) => r.templateId === banner.id) : undefined;
@@ -55,7 +55,7 @@ export default async function CampaignEditPage({ searchParams }: { searchParams:
           <CampaignDates from={iso(rule?.activeFrom)} until={iso(rule?.activeUntil)} />
         </Card>
         <Card title="3. Kimlere">
-          <TargetPicker {...targetPickerProps(users, groups, (rule && toTargeting(rule)) ?? emptyTargeting())} />
+          <TargetPicker {...targetPickerProps(users, groups, (rule && toTargeting(rule)) ?? emptyTargeting(), tenant?.settings.audiences)} />
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
             <label className="grid gap-1 text-sm font-medium">
               Hangi alıcılara giden postalarda?

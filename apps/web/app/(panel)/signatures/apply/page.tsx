@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ArrowLeft, PenLine, Plus } from "lucide-react";
 import { render } from "@sing365/render";
-import type { Rule } from "@sing365/rules";
+import type { Rule, SavedAudience } from "@sing365/rules";
 import { Badge, Button, Card, EmptyState, PageHeader } from "@/components/ui";
 import { requirePanel } from "@/lib/context";
 import { data } from "@/lib/data";
@@ -60,7 +60,7 @@ function TemplateFields({ template }: { template: Template }) {
   );
 }
 
-function ScopeForm({ template, groups, users, rule }: { template: Template; groups: DirectoryGroup[]; users: DirectoryUser[]; rule?: Rule }) {
+function ScopeForm({ template, groups, users, rule, audiences }: { template: Template; groups: DirectoryGroup[]; users: DirectoryUser[]; rule?: Rule; audiences: SavedAudience[] }) {
   const targeting = (rule && toTargeting(rule)) ?? emptyTargeting();
   const priority = rule?.priority ?? 50;
 
@@ -68,7 +68,7 @@ function ScopeForm({ template, groups, users, rule }: { template: Template; grou
     <form action={configureTemplateApplicationAction} key={`${template.id}:${template.version}`}>
       <TemplateFields template={template} />
       <div className="grid gap-4">
-        <TargetPicker {...targetPickerProps(users, groups, targeting)} />
+        <TargetPicker {...targetPickerProps(users, groups, targeting, audiences)} />
       <div className="grid gap-4 sm:grid-cols-2">
           <label className="flex min-w-0 flex-col gap-1.5 font-medium">
             Hangi alıcılara giden postalarda?
@@ -166,7 +166,8 @@ export default async function ApplySignaturePage({
   searchParams: Promise<{ template?: string | string[]; notice?: string | string[] }>;
 }) {
   const [{ tenantId, session }, query] = await Promise.all([requirePanel(), searchParams]);
-  const [templates, rules, groups, users] = await Promise.all([
+  const [tenant, templates, rules, groups, users] = await Promise.all([
+    data.getTenant(tenantId),
     data.listTemplates(tenantId), data.listRules(tenantId), data.listGroups(tenantId), data.listUsers(tenantId, { limit: 5000 }),
   ]);
   const me = session ? await data.findUserByEmail(tenantId, session.email) : null;
@@ -211,7 +212,7 @@ export default async function ApplySignaturePage({
           <div className="min-w-0 space-y-4">
             <Card title="1. Kimlere uygulanır">
               {simpleRule || matchingRules.length === 0
-                ? <ScopeForm template={template} groups={groups} users={users} rule={simpleRule} />
+                ? <ScopeForm template={template} groups={groups} users={users} rule={simpleRule} audiences={tenant?.settings.audiences ?? []} />
                 : <RuleSummary rules={matchingRules} groups={groups} />}
             </Card>
             <Card title="2. Kullanıma alın" actions={<TemplateStatus status={template.status} />}>
